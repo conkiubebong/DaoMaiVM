@@ -1,7 +1,7 @@
 /modules/
 /work/
 /out/
-/__tgcache__/
+__tgcache__/
 *.exe
 *.pdb
 *.obj
