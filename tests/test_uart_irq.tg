@@ -1,0 +1,42 @@
+from core.machine import Machine
+from core.devices import Uart
+
+uart = Uart(u32(0x2000))
+m = Machine(4096, u32(0))
+m.map_mmio(u32(0x2000), u32(0x10), uart.read, uart.write)
+m.add_irq_source(uart.irq)
+
+words: list[u32] = [
+    u32(0x00100093),    # addi x1, x0, 1
+    u32(0x00100093),    # addi x1, x0, 1
+    u32(0x00100093),    # addi x1, x0, 1
+    u32(0x00100073),    # ebreak
+]
+i: int = 0
+while i < len(words):
+    m.mem.write_u32(u32(i * 4), words[i])
+    i += 1
+
+# No interrupt source asserted yet: runs exactly as far as asked, same as without any IRQ.
+assert m.run(3) == 3
+assert not m.cpu.halted
+assert not m.irq_pending()
+
+# The host queues input (simulating an async event); `run` now refuses to take even one more
+# step until the interrupt is serviced, because it was already pending when `run` was called.
+uart.feed("x")
+assert m.irq_pending()
+assert m.run(100) == 0
+assert not m.cpu.halted    # the guest made no progress: it was never told about the interrupt
+
+# "Servicing" the interrupt means draining the device that raised it.
+assert int(uart.read(u32(0x2000), 1)) == int("x".encode_utf8z()[0])
+assert not uart.irq()
+assert not m.irq_pending()
+
+# Now `run` can reach `ebreak`.
+assert m.run(100) == 1
+assert m.cpu.halted
+assert m.cpu.exit_reason == "ebreak"
+
+print("test_uart_irq: ok")

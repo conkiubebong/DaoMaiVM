@@ -12,7 +12,8 @@ two-register (DATA/STATUS) UART with both directions:
   `uart.feed(text)`; a guest program (`lui`/`lb`/`sb`) reads it off the DATA register and echoes
   it back out, polling the STATUS register's RX-ready bit along the way.
 
-There is no interrupt line: a guest (or test) must poll STATUS to know when input is queued.
+`Uart.irq()` and `Machine.add_irq_source` add a host-level interrupt line on top of this — see
+[Interrupts](#interrupts) for what that does and does not mean.
 
 This covers MMIO (`LW`/`SW`/`LB`/`SB`/...) — real device registers. It does **not** cover a
 syscall-style ABI: a guest `ECALL` still just halts the core (`exit_reason = "ecall"`), and once
@@ -29,6 +30,31 @@ to be reached via `ECALL` rather than a memory-mapped register is not buildable 
 `feed(text)` queues `text`'s UTF-8 bytes for a guest to read off DATA, in order. `text()` decodes
 everything written to DATA so far as UTF-8. There is no FIFO-full state and no interrupt: DATA
 always accepts a write, and a guest must poll STATUS before relying on DATA having real input.
+
+## Interrupts
+
+`daomaidbt.Cpu` implements the RV32I base integer ISA only: no Zicsr, no `mtvec`/`mip`/`mie`/
+`mret`, nothing that lets a guest register a trap handler or be diverted into one. There is no
+RISC-V hardware interrupt here, and `Cpu.step()` has no concept of one — it just decodes and
+executes whatever is at `pc`.
+
+What `Machine` adds instead is a **host-level, cooperative** interrupt: a level-triggered line
+(`Callable[[], bool]`, registered with `add_irq_source`) that `run()` checks before every
+instruction. If any registered source asserts, `run()` stops (taking zero steps if it was already
+asserted when called) without touching the guest at all — no trap is delivered, `pc` does not
+move, `x`-registers are untouched. The only thing a "pending interrupt" changes is whether `run()`
+will advance the guest further.
+
+This models a single-core VMM that must stop the guest and let the host service an event (drain a
+device, log something, decide to inject something later) before continuing — not a guest-visible
+interrupt controller. `Uart.irq()` is RX-ready, the same condition as STATUS bit 1: feed input,
+`run()` stops; drain `DATA` down to empty (or otherwise make `uart.irq()` false), `run()` proceeds
+again. See [tests/test_uart_irq.tg](../tests/test_uart_irq.tg) for the full sequence.
+
+Multiple sources can be registered; `run()` stops if any of them assert. There is no priority,
+vectoring, or per-source identification — `irq_pending()` only says *that* something is asserted,
+not which source. A caller that needs to know which device wants attention must check each
+device's own interrupt condition (or status register) itself.
 
 ## Writing a device
 

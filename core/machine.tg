@@ -1,10 +1,12 @@
-"""A `Machine` ties one guest CPU core to one guest address space and runs it to completion.
+"""A `Machine` ties one guest CPU core to one guest address space, dispatches MMIO devices, and
+runs the core to completion or until an interrupt is pending.
 
-Today that means exactly one `daomaidbt.Cpu` over one `daomaidbt.GuestMemory`: there is no device
-dispatch yet (nothing in `daomaidbt.Cpu` calls back into host code on a memory access, so an MMIO
-region could not be intercepted even if one were mapped), and `Cpu` cannot be resumed once it
-halts (see tigr-daomaidbt's `docs/limitations.md`). See docs/architecture.md for what a real VMM
-still needs.
+Today that means exactly one `daomaidbt.Cpu` over one `daomaidbt.GuestMemory` with MMIO device
+dispatch (`map_mmio`, since tigr_daomaidbt v0.2.0). `Cpu` cannot be resumed once it halts (see
+tigr_daomaidbt's `docs/limitations.md`), and has no interrupt/trap mechanism at all — it is a pure
+RV32I base-ISA interpreter with no Zicsr, no `mtvec`/`mip`/`mie`/`mret`. `run()`'s interrupt
+support here is therefore a **host-level, cooperative** mechanism, not a RISC-V hardware trap:
+see `add_irq_source` and docs/devices.md#interrupts.
 """
 
 from typing import Callable
@@ -16,10 +18,12 @@ class Machine:
 
     mem: GuestMemory
     cpu: Cpu
+    irq_sources: list[Callable[[], bool]]
 
     def __init__(self, ram_size: int, entry: u32) -> None:
         self.mem = GuestMemory(ram_size)
         self.cpu = Cpu(self.mem, entry)
+        self.irq_sources = []
 
     def load_flat(self, data: list[u8], base: u32) -> None:
         """Copy a flat guest binary image into RAM at `base`."""
@@ -36,13 +40,39 @@ class Machine:
         docs/devices.md."""
         self.mem.map_mmio(base, size, read, write)
 
+    def add_irq_source(self, asserted: Callable[[], bool]) -> None:
+        """Register a level-triggered interrupt line: `asserted()` is checked before every
+        instruction (see `run`). Typically a device's own `irq` method, e.g.
+        `machine.add_irq_source(uart.irq)`."""
+        self.irq_sources.append(asserted)
+
+    def irq_pending(self) -> bool:
+        """True if any registered interrupt source currently asserts."""
+        i: int = 0
+        while i < len(self.irq_sources):
+            if self.irq_sources[i]():
+                return True
+            i += 1
+        return False
+
     def run(self, max_steps: int) -> int:
-        """Run the guest core until it halts or `max_steps` instructions have executed.
+        """Run the guest core until it halts, `max_steps` instructions have executed, or an
+        interrupt is pending (checked before each instruction, so a pending interrupt stops
+        `run` before taking even one step if it was already pending when called).
 
         Returns the number of steps actually taken; check `self.cpu.exit_reason` and
-        `self.cpu.halted` for why it stopped.
+        `self.cpu.halted` for why it stopped at a halt, or `self.irq_pending()` for whether it
+        stopped for an interrupt. The guest itself is never notified: servicing the interrupt
+        (e.g. draining the device that raised it) and deciding when to call `run` again is the
+        caller's job — see docs/devices.md#interrupts.
         """
-        return self.cpu.run(max_steps)
+        taken: int = 0
+        while not self.cpu.halted and taken < max_steps:
+            if self.irq_pending():
+                break
+            self.cpu.step()
+            taken += 1
+        return taken
 
     def register(self, index: u32) -> u32:
         return self.cpu.get(index)

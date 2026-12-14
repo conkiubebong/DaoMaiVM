@@ -41,6 +41,12 @@ class Uart:
     def has_input(self) -> bool:
         return self.input_pos < len(self.input)
 
+    def irq(self) -> bool:
+        """Level-triggered RX-ready interrupt line: asserted exactly while `has_input()` is
+        true, the same condition as STATUS's RX-ready bit. Register with
+        `machine.add_irq_source(uart.irq)`; see docs/devices.md#interrupts."""
+        return self.has_input()
+
     def read(self, addr: u32, width: int) -> u32:
         offset: u32 = addr.wrapping_sub(self.base)
         if offset == u32(4):

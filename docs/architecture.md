@@ -9,8 +9,9 @@ DaoMaiVM is split into:
   - `machine.tg` — `Machine`, one guest CPU core over one flat guest address space.
   - `loader.tg` — loads an ELF32 RISC-V executable (via the [tigr_elf](https://github.com/conkiubebong/tigr_elf)
     module) into a fresh `Machine`, copying `PT_LOAD` segments and zero-filling bss.
-  - `devices.tg` — devices, dispatched through MMIO (`Machine.map_mmio`). `Uart`, a minimal
-    write-only device, so far. See [docs/devices.md](devices.md).
+  - `devices.tg` — devices, dispatched through MMIO (`Machine.map_mmio`) with a host-level,
+    cooperative interrupt line (`Machine.add_irq_source`/`run()`, not a RISC-V hardware trap).
+    `Uart`, a two-register (DATA/STATUS) UART, so far. See [docs/devices.md](devices.md).
 
 ## Why modules, not vendored source
 
