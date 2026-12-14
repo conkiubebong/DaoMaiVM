@@ -1,0 +1,33 @@
+"""Load an ELF32 RISC-V executable into a fresh Machine.
+
+Thin glue between `elf.parse_elf32` (tigr-elf) and `core.machine.Machine`: copies each PT_LOAD
+segment's file bytes into guest RAM at its `vaddr`, zero-fills the remainder of a segment whose
+`mem_size` exceeds its file size (bss), and starts the Cpu at the file's entry point.
+"""
+
+from elf import parse_elf32, EM_RISCV
+from core.machine import Machine
+
+
+def load_elf(data: list[u8], ram_size: int) -> Machine:
+    """Build a Machine with `ram_size` bytes of guest RAM, load `data` (the bytes of an ELF32
+    file) into it, and set the Cpu's entry point from the file. Raises `ValueError` (from
+    `parse_elf32`) for a malformed file, or if the file is not built for RISC-V."""
+    image = parse_elf32(data)
+    if image.machine != EM_RISCV:
+        raise ValueError("elf file is not for RISC-V (e_machine = " + str(image.machine) + ")")
+
+    machine = Machine(ram_size, image.entry)
+
+    i: int = 0
+    while i < len(image.segments):
+        segment = image.segments[i]
+        machine.mem.load(segment.data, segment.vaddr)
+        bss: int = int(segment.mem_size) - len(segment.data)
+        j: int = len(segment.data)
+        while j < len(segment.data) + bss:
+            machine.mem.write_u8(segment.vaddr.wrapping_add(u32(j)), u32(0))
+            j += 1
+        i += 1
+
+    return machine

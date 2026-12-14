@@ -5,17 +5,19 @@ DaoMaiVM is split into:
 - **Guest CPU cores** — decode and execute one guest instruction set. The first one,
   a pure-interpreter RV32I core, ships as the [tigr-daomaidbt](https://github.com/conkiubebong/tigr-daomaidbt)
   module (`GuestMemory`, `Cpu`) and is consumed here as an ordinary dependency, not vendored.
-- **`core/`** — the VMM proper: address spaces, device dispatch, and anything that coordinates
-  more than one CPU core or device. Empty today; the project currently runs a single guest core
-  directly from [app_main.tg](../app_main.tg).
-- **`devices/`** — emulated devices (none yet).
+- **`core/`** — the VMM proper:
+  - `machine.tg` — `Machine`, one guest CPU core over one flat guest address space.
+  - `loader.tg` — loads an ELF32 RISC-V executable (via the [tigr-elf](https://github.com/conkiubebong/tigr-elf)
+    module) into a fresh `Machine`, copying `PT_LOAD` segments and zero-filling bss.
+- **`devices/`** — emulated devices (none yet; see [docs/devices.md](devices.md) for why).
 
-## Why a module, not vendored source
+## Why modules, not vendored source
 
-`tigr-daomaidbt` is useful on its own (anyone emulating RV32I, not just a VMM), so it lives in its
-own `tigr-*` repository and is installed with `daomai install` like any other module. DaoMaiVM
-itself is not reusable the same way — it is an application, not a library — so it stays a
-standalone project repository instead of a `tigr-*` module.
+`tigr-daomaidbt` and `tigr-elf` are each useful on their own (anyone emulating RV32I, or parsing
+ELF32, not just a VMM), so they live in their own `tigr-*` repositories and are installed with
+`daomai install` like any other module. DaoMaiVM itself is not reusable the same way — it is an
+application, not a library — so it stays a standalone project repository instead of a `tigr-*`
+module.
 
 ## What is missing for the original goal
 

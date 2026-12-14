@@ -1,0 +1,52 @@
+from core.loader import load_elf
+from elf import PT_LOAD, EM_RISCV
+
+# Hand-built minimal ELF32 little-endian file: one PT_LOAD segment carrying the same
+# `addi x1,x0,5 ; ebreak` program used in tigr-daomaidbt's own docs.
+program: list[u8] = bytearray(8)
+program.write_u32_le(0, 0x00500093)    # addi x1, x0, 5
+program.write_u32_le(4, 0x00100073)    # ebreak
+
+phoff: int = 52
+phentsize: int = 32
+phnum: int = 1
+program_offset: int = phoff + phentsize * phnum
+
+file: list[u8] = bytearray(program_offset + len(program))
+
+file[0] = 0x7f
+file[1] = 0x45
+file[2] = 0x4c
+file[3] = 0x46
+file[4] = 1
+file[5] = 1
+file[6] = 1
+
+file.write_u16_le(16, 2)
+file.write_u16_le(18, EM_RISCV)
+file.write_u32_le(20, 1)
+file.write_u32_le(24, 0x1000)            # e_entry: load the segment at 0x1000
+file.write_u32_le(28, phoff)
+file.write_u16_le(40, 52)
+file.write_u16_le(42, phentsize)
+file.write_u16_le(44, phnum)
+
+file.write_u32_le(phoff + 0, PT_LOAD)
+file.write_u32_le(phoff + 4, program_offset)
+file.write_u32_le(phoff + 8, 0x1000)     # p_vaddr
+file.write_u32_le(phoff + 12, 0x1000)    # p_paddr
+file.write_u32_le(phoff + 16, len(program))
+file.write_u32_le(phoff + 20, len(program) + 8)    # p_memsz: 8 extra bss bytes
+file.write_u32_le(phoff + 24, 5)
+file.write_u32_le(phoff + 28, 4)
+
+file.copy_from(program, 0, program_offset, len(program))
+
+m = load_elf(file, 8192)
+assert int(m.cpu.pc) == 0x1000
+m.run(100)
+assert int(m.register(u32(1))) == 5
+assert m.cpu.exit_reason == "ebreak"
+assert int(m.mem.read_u32(u32(0x1008))) == 0    # bss past the segment is zero
+
+print("test_loader: ok")

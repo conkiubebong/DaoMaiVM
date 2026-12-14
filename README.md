@@ -13,14 +13,16 @@ compiler; see [docs/compiler-prerequisites.md](docs/compiler-prerequisites.md) f
 unlocks here.
 
 The first guest CPU core (RV32I) lives in the [tigr-daomaidbt](https://github.com/conkiubebong/tigr-daomaidbt)
-module and is consumed here as a dependency, the same way any other Tigr project consumes a module.
+module, and ELF32 loading in the [tigr-elf](https://github.com/conkiubebong/tigr-elf) module; both
+are consumed here as dependencies, the same way any other Tigr project consumes a module.
 
 ## Project layout
 
 ```text
 app_main.tg     Entry point: runs a Machine with a hand-encoded instruction stream
-core/           The VMM: Machine (one guest CPU core over one guest address space) and,
-                once there is a trap/device-dispatch mechanism to build on, device dispatch
+core/           The VMM: Machine (one guest CPU core over one guest address space), an ELF32
+                loader, and, once there is a trap/device-dispatch mechanism to build on,
+                device dispatch
 docs/           Architecture notes and design decisions
 tests/          Integration tests
 ```
@@ -32,6 +34,7 @@ bootstrap one).
 
 ```powershell
 daomai install tigr-daomaidbt
+daomai install tigr-elf
 daomai run --path . app_main.tg
 powershell -ExecutionPolicy Bypass -File run_tests.ps1 -Daomai path\to\daomai.exe
 ```
