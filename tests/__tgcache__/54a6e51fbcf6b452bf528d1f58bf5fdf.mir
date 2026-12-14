@@ -1,0 +1,1296 @@
+daomai-mir-cache/2
+54a6e51fbcf6b452bf528d1f58bf5fdf
+a5c9e10115f1c0a6372759ce80f9f710
+15
+3ada997b53b0cc7a54783e1606d26b1d E:\github\DaoMaiVM\tests\test_machine.tg
+5afe591523307e9543ae69640b77cb7a E:\github\DaoMaiVM\core/machine.tg
+9a842e26e5dfbac2e6bc53d8c4813546 E:/github/DaoMaiVM/modules/tigr-daomaidbt/daomaidbt/__init__.tg
+9b47f8fafd90222888c30128415a6796 E:/github/DaoMaiVM/modules/tigr-daomaidbt/daomaidbt/_mem.tg
+fb826f8e536a76f4726d06444aa48d11 E:/github/DaoMaiVM/modules/tigr-daomaidbt/daomaidbt/_cpu.tg
+68f8065aa55e90cd7ecd0ea652db9dcb E:/github/DaoMaiVM/modules/tigr-daomaidbt/daomaidbt/_decode.tg
+- E:\github\DaoMaiVM\tests\core/machine.tg
+- E:\github\DaoMaiVM\tests\core/machine/__init__.tg
+- E:\github\DaoMaiVM\core\daomaidbt.tg
+- E:\github\DaoMaiVM\core\daomaidbt/__init__.tg
+- E:\github\DaoMaiVM\tests\daomaidbt.tg
+- E:\github\DaoMaiVM\tests\daomaidbt/__init__.tg
+- E:\github\DaoMaiVM\daomaidbt.tg
+- E:\github\DaoMaiVM\daomaidbt/__init__.tg
+- E:/github/DaoMaiVM/modules/tigr-daomaidbt/daomaidbt.tg
+func_begin _mem::GuestMemory.__init__ self size
+load size
+buf_new
+load self
+set_attr _mem::GuestMemory.bytes
+load size
+load self
+set_attr _mem::GuestMemory.size
+none
+return
+func_end _mem::GuestMemory.__init__
+func_begin _mem::GuestMemory.read_u8 self addr
+load self
+get_attr _mem::GuestMemory.bytes
+load addr
+list_index
+return
+func_end _mem::GuestMemory.read_u8
+func_begin _mem::GuestMemory.write_u8 self addr value
+load value
+fx_wrap u8
+load self
+get_attr _mem::GuestMemory.bytes
+load addr
+list_set
+none
+return
+func_end _mem::GuestMemory.write_u8
+func_begin _mem::GuestMemory.read_u16 self addr
+load self
+get_attr _mem::GuestMemory.bytes
+load addr
+buf_read u16_le
+u32_from_int
+return
+func_end _mem::GuestMemory.read_u16
+func_begin _mem::GuestMemory.write_u16 self addr value
+load self
+get_attr _mem::GuestMemory.bytes
+load addr
+load value
+fx_wrap u16
+buf_write u16_le
+pop
+none
+return
+func_end _mem::GuestMemory.write_u16
+func_begin _mem::GuestMemory.read_u32 self addr
+load self
+get_attr _mem::GuestMemory.bytes
+load addr
+buf_read u32_le
+u32_from_int
+return
+func_end _mem::GuestMemory.read_u32
+func_begin _mem::GuestMemory.write_u32 self addr value
+load self
+get_attr _mem::GuestMemory.bytes
+load addr
+load value
+buf_write u32_le
+pop
+none
+return
+func_end _mem::GuestMemory.write_u32
+func_begin _mem::GuestMemory.read_i8_sext self addr
+load self
+load addr
+call _mem::GuestMemory.read_u8 2
+store raw
+load raw
+iconst 24
+fx_shl u32
+fx_wrap i32
+iconst 24
+fx_shr i32
+fx_wrap u32
+return
+func_end _mem::GuestMemory.read_i8_sext
+func_begin _mem::GuestMemory.read_i16_sext self addr
+load self
+load addr
+call _mem::GuestMemory.read_u16 2
+store raw
+load raw
+iconst 16
+fx_shl u32
+fx_wrap i32
+iconst 16
+fx_shr i32
+fx_wrap u32
+return
+func_end _mem::GuestMemory.read_i16_sext
+class_def _mem::GuestMemory _mem::GuestMemory.bytes,_mem::GuestMemory.size __init__,read_u8,write_u8,read_u16,write_u16,read_u32,write_u32,read_i8_sext,read_i16_sext
+class_refs _mem::GuestMemory 1
+func_begin _decode::opcode instr
+load instr
+iconst 127
+iand
+return
+func_end _decode::opcode
+func_begin _decode::rd instr
+load instr
+iconst 7
+fx_shr u32
+iconst 31
+iand
+return
+func_end _decode::rd
+func_begin _decode::funct3 instr
+load instr
+iconst 12
+fx_shr u32
+iconst 7
+iand
+return
+func_end _decode::funct3
+func_begin _decode::rs1 instr
+load instr
+iconst 15
+fx_shr u32
+iconst 31
+iand
+return
+func_end _decode::rs1
+func_begin _decode::rs2 instr
+load instr
+iconst 20
+fx_shr u32
+iconst 31
+iand
+return
+func_end _decode::rs2
+func_begin _decode::funct7 instr
+load instr
+iconst 25
+fx_shr u32
+iconst 127
+iand
+return
+func_end _decode::funct7
+func_begin _decode::_sext raw bits
+iconst 32
+load bits
+isub
+store shift
+load raw
+load shift
+fx_shl u32
+fx_wrap i32
+load shift
+fx_shr i32
+return
+func_end _decode::_sext
+func_begin _decode::imm_i instr
+load instr
+fx_wrap i32
+iconst 20
+fx_shr i32
+return
+func_end _decode::imm_i
+func_begin _decode::imm_s instr
+load instr
+iconst 25
+fx_shr u32
+iconst 127
+iand
+store hi
+load instr
+iconst 7
+fx_shr u32
+iconst 31
+iand
+store lo
+load hi
+iconst 5
+fx_shl u32
+load lo
+ior
+store raw
+load raw
+iconst 12
+call _decode::_sext 2
+return
+func_end _decode::imm_s
+func_begin _decode::imm_b instr
+load instr
+iconst 31
+fx_shr u32
+iconst 1
+iand
+store b12
+load instr
+iconst 7
+fx_shr u32
+iconst 1
+iand
+store b11
+load instr
+iconst 25
+fx_shr u32
+iconst 63
+iand
+store b10_5
+load instr
+iconst 8
+fx_shr u32
+iconst 15
+iand
+store b4_1
+load b12
+iconst 12
+fx_shl u32
+load b11
+iconst 11
+fx_shl u32
+ior
+load b10_5
+iconst 5
+fx_shl u32
+ior
+load b4_1
+iconst 1
+fx_shl u32
+ior
+store raw
+load raw
+iconst 13
+call _decode::_sext 2
+return
+func_end _decode::imm_b
+func_begin _decode::imm_u instr
+load instr
+iconst 4294963200
+iand
+fx_wrap i32
+return
+func_end _decode::imm_u
+func_begin _decode::imm_j instr
+load instr
+iconst 31
+fx_shr u32
+iconst 1
+iand
+store j20
+load instr
+iconst 12
+fx_shr u32
+iconst 255
+iand
+store j19_12
+load instr
+iconst 20
+fx_shr u32
+iconst 1
+iand
+store j11
+load instr
+iconst 21
+fx_shr u32
+iconst 1023
+iand
+store j10_1
+load j20
+iconst 20
+fx_shl u32
+load j19_12
+iconst 12
+fx_shl u32
+ior
+load j11
+iconst 11
+fx_shl u32
+ior
+load j10_1
+iconst 1
+fx_shl u32
+ior
+store raw
+load raw
+iconst 21
+call _decode::_sext 2
+return
+func_end _decode::imm_j
+iconst 3
+store _cpu::OP_LOAD
+iconst 35
+store _cpu::OP_STORE
+iconst 19
+store _cpu::OP_IMM
+iconst 51
+store _cpu::OP_REG
+iconst 55
+store _cpu::OP_LUI
+iconst 23
+store _cpu::OP_AUIPC
+iconst 111
+store _cpu::OP_JAL
+iconst 103
+store _cpu::OP_JALR
+iconst 99
+store _cpu::OP_BRANCH
+iconst 115
+store _cpu::OP_SYSTEM
+iconst 15
+store _cpu::OP_FENCE
+iconst 0
+store _cpu::F3_0
+iconst 1
+store _cpu::F3_1
+iconst 2
+store _cpu::F3_2
+iconst 3
+store _cpu::F3_3
+iconst 4
+store _cpu::F3_4
+iconst 5
+store _cpu::F3_5
+iconst 6
+store _cpu::F3_6
+iconst 7
+store _cpu::F3_7
+iconst 31
+store _cpu::MASK5
+iconst 32
+store _cpu::FUNCT7_ARITH_BIT
+iconst 0
+store _cpu::ZERO_U32
+func_begin _cpu::Cpu.__init__ self mem entry
+list_new 0
+load self
+set_attr _cpu::Cpu.regs
+load self
+get_attr _cpu::Cpu.regs
+iconst 32
+buf_resize
+pop
+load entry
+load self
+set_attr _cpu::Cpu.pc
+load mem
+load self
+set_attr _cpu::Cpu.mem
+bconst false
+load self
+set_attr _cpu::Cpu.halted
+sconst 
+load self
+set_attr _cpu::Cpu.exit_reason
+none
+return
+func_end _cpu::Cpu.__init__
+func_begin _cpu::Cpu.get self index
+load self
+get_attr _cpu::Cpu.regs
+load index
+list_index
+return
+func_end _cpu::Cpu.get
+func_begin _cpu::Cpu._set self index value
+load index
+store i
+load i
+iconst 0
+cmp_ne
+branch_false else_1
+load value
+load self
+get_attr _cpu::Cpu.regs
+load i
+list_set
+jump endif_2
+label else_1
+label endif_2
+none
+return
+func_end _cpu::Cpu._set
+func_begin _cpu::Cpu._stop self reason
+bconst true
+load self
+set_attr _cpu::Cpu.halted
+load reason
+load self
+set_attr _cpu::Cpu.exit_reason
+none
+return
+func_end _cpu::Cpu._stop
+func_begin _cpu::Cpu.step self
+load self
+get_attr _cpu::Cpu.halted
+branch_false else_3
+return
+jump endif_4
+label else_3
+label endif_4
+load self
+get_attr _cpu::Cpu.mem
+load self
+get_attr _cpu::Cpu.pc
+call _mem::GuestMemory.read_u32 2
+store instr
+load instr
+call _decode::opcode 1
+store op
+load instr
+call _decode::rd 1
+store rd_i
+load instr
+call _decode::rs1 1
+store rs1_i
+load instr
+call _decode::rs2 1
+store rs2_i
+load instr
+call _decode::funct3 1
+store f3
+load instr
+call _decode::funct7 1
+store f7
+load self
+load rs1_i
+call _cpu::Cpu.get 2
+store a
+load self
+load rs2_i
+call _cpu::Cpu.get 2
+store b
+load self
+get_attr _cpu::Cpu.pc
+iconst 4
+fx_wadd u32
+store next_pc
+load op
+load _cpu::OP_REG
+cmp_eq
+branch_false else_5
+load f7
+load _cpu::FUNCT7_ARITH_BIT
+iand
+load _cpu::ZERO_U32
+cmp_ne
+store arith
+load f3
+load _cpu::F3_0
+cmp_eq
+branch_false else_7
+load arith
+branch_false else_9
+load self
+load rd_i
+load a
+load b
+fx_wsub u32
+call _cpu::Cpu._set 3
+pop
+jump endif_10
+label else_9
+load self
+load rd_i
+load a
+load b
+fx_wadd u32
+call _cpu::Cpu._set 3
+pop
+label endif_10
+jump endif_8
+label else_7
+load f3
+load _cpu::F3_1
+cmp_eq
+branch_false elif_11
+load self
+load rd_i
+load a
+load b
+load _cpu::MASK5
+iand
+u32_wshl
+call _cpu::Cpu._set 3
+pop
+jump endif_8
+label elif_11
+load f3
+load _cpu::F3_2
+cmp_eq
+branch_false elif_12
+load a
+fx_wrap i32
+load b
+fx_wrap i32
+cmp_lt
+branch_false else_13
+load self
+load rd_i
+iconst 1
+call _cpu::Cpu._set 3
+pop
+jump endif_14
+label else_13
+load self
+load rd_i
+iconst 0
+call _cpu::Cpu._set 3
+pop
+label endif_14
+jump endif_8
+label elif_12
+load f3
+load _cpu::F3_3
+cmp_eq
+branch_false elif_15
+load a
+load b
+cmp_lt
+branch_false else_16
+load self
+load rd_i
+iconst 1
+call _cpu::Cpu._set 3
+pop
+jump endif_17
+label else_16
+load self
+load rd_i
+iconst 0
+call _cpu::Cpu._set 3
+pop
+label endif_17
+jump endif_8
+label elif_15
+load f3
+load _cpu::F3_4
+cmp_eq
+branch_false elif_18
+load self
+load rd_i
+load a
+load b
+ixor
+call _cpu::Cpu._set 3
+pop
+jump endif_8
+label elif_18
+load f3
+load _cpu::F3_5
+cmp_eq
+branch_false elif_19
+load b
+load _cpu::MASK5
+iand
+store shamt
+load arith
+branch_false else_20
+load self
+load rd_i
+load a
+fx_wrap i32
+load shamt
+fx_wshr i32
+fx_wrap u32
+call _cpu::Cpu._set 3
+pop
+jump endif_21
+label else_20
+load self
+load rd_i
+load a
+load shamt
+u32_wshr
+call _cpu::Cpu._set 3
+pop
+label endif_21
+jump endif_8
+label elif_19
+load f3
+load _cpu::F3_6
+cmp_eq
+branch_false elif_22
+load self
+load rd_i
+load a
+load b
+ior
+call _cpu::Cpu._set 3
+pop
+jump endif_8
+label elif_22
+load f3
+load _cpu::F3_7
+cmp_eq
+branch_false elif_23
+load self
+load rd_i
+load a
+load b
+iand
+call _cpu::Cpu._set 3
+pop
+jump endif_8
+label elif_23
+load self
+sconst illegal_instruction
+call _cpu::Cpu._stop 2
+pop
+label endif_8
+jump endif_6
+label else_5
+load op
+load _cpu::OP_IMM
+cmp_eq
+branch_false elif_24
+load instr
+call _decode::imm_i 1
+fx_wrap u32
+store imm
+load f3
+load _cpu::F3_0
+cmp_eq
+branch_false else_25
+load self
+load rd_i
+load a
+load imm
+fx_wadd u32
+call _cpu::Cpu._set 3
+pop
+jump endif_26
+label else_25
+load f3
+load _cpu::F3_1
+cmp_eq
+branch_false elif_27
+load self
+load rd_i
+load a
+load imm
+load _cpu::MASK5
+iand
+u32_wshl
+call _cpu::Cpu._set 3
+pop
+jump endif_26
+label elif_27
+load f3
+load _cpu::F3_2
+cmp_eq
+branch_false elif_28
+load a
+fx_wrap i32
+load instr
+call _decode::imm_i 1
+cmp_lt
+branch_false else_29
+load self
+load rd_i
+iconst 1
+call _cpu::Cpu._set 3
+pop
+jump endif_30
+label else_29
+load self
+load rd_i
+iconst 0
+call _cpu::Cpu._set 3
+pop
+label endif_30
+jump endif_26
+label elif_28
+load f3
+load _cpu::F3_3
+cmp_eq
+branch_false elif_31
+load a
+load imm
+cmp_lt
+branch_false else_32
+load self
+load rd_i
+iconst 1
+call _cpu::Cpu._set 3
+pop
+jump endif_33
+label else_32
+load self
+load rd_i
+iconst 0
+call _cpu::Cpu._set 3
+pop
+label endif_33
+jump endif_26
+label elif_31
+load f3
+load _cpu::F3_4
+cmp_eq
+branch_false elif_34
+load self
+load rd_i
+load a
+load imm
+ixor
+call _cpu::Cpu._set 3
+pop
+jump endif_26
+label elif_34
+load f3
+load _cpu::F3_5
+cmp_eq
+branch_false elif_35
+load imm
+load _cpu::MASK5
+iand
+store shamt2
+load f7
+load _cpu::FUNCT7_ARITH_BIT
+iand
+load _cpu::ZERO_U32
+cmp_ne
+branch_false else_36
+load self
+load rd_i
+load a
+fx_wrap i32
+load shamt2
+fx_wshr i32
+fx_wrap u32
+call _cpu::Cpu._set 3
+pop
+jump endif_37
+label else_36
+load self
+load rd_i
+load a
+load shamt2
+u32_wshr
+call _cpu::Cpu._set 3
+pop
+label endif_37
+jump endif_26
+label elif_35
+load f3
+load _cpu::F3_6
+cmp_eq
+branch_false elif_38
+load self
+load rd_i
+load a
+load imm
+ior
+call _cpu::Cpu._set 3
+pop
+jump endif_26
+label elif_38
+load f3
+load _cpu::F3_7
+cmp_eq
+branch_false elif_39
+load self
+load rd_i
+load a
+load imm
+iand
+call _cpu::Cpu._set 3
+pop
+jump endif_26
+label elif_39
+load self
+sconst illegal_instruction
+call _cpu::Cpu._stop 2
+pop
+label endif_26
+jump endif_6
+label elif_24
+load op
+load _cpu::OP_LOAD
+cmp_eq
+branch_false elif_40
+load a
+load instr
+call _decode::imm_i 1
+fx_wrap u32
+fx_wadd u32
+store addr
+load f3
+load _cpu::F3_0
+cmp_eq
+branch_false else_41
+load self
+load rd_i
+load self
+get_attr _cpu::Cpu.mem
+load addr
+call _mem::GuestMemory.read_i8_sext 2
+call _cpu::Cpu._set 3
+pop
+jump endif_42
+label else_41
+load f3
+load _cpu::F3_1
+cmp_eq
+branch_false elif_43
+load self
+load rd_i
+load self
+get_attr _cpu::Cpu.mem
+load addr
+call _mem::GuestMemory.read_i16_sext 2
+call _cpu::Cpu._set 3
+pop
+jump endif_42
+label elif_43
+load f3
+load _cpu::F3_2
+cmp_eq
+branch_false elif_44
+load self
+load rd_i
+load self
+get_attr _cpu::Cpu.mem
+load addr
+call _mem::GuestMemory.read_u32 2
+call _cpu::Cpu._set 3
+pop
+jump endif_42
+label elif_44
+load f3
+load _cpu::F3_4
+cmp_eq
+branch_false elif_45
+load self
+load rd_i
+load self
+get_attr _cpu::Cpu.mem
+load addr
+call _mem::GuestMemory.read_u8 2
+call _cpu::Cpu._set 3
+pop
+jump endif_42
+label elif_45
+load f3
+load _cpu::F3_5
+cmp_eq
+branch_false elif_46
+load self
+load rd_i
+load self
+get_attr _cpu::Cpu.mem
+load addr
+call _mem::GuestMemory.read_u16 2
+call _cpu::Cpu._set 3
+pop
+jump endif_42
+label elif_46
+load self
+sconst illegal_instruction
+call _cpu::Cpu._stop 2
+pop
+label endif_42
+jump endif_6
+label elif_40
+load op
+load _cpu::OP_STORE
+cmp_eq
+branch_false elif_47
+load a
+load instr
+call _decode::imm_s 1
+fx_wrap u32
+fx_wadd u32
+store addr2
+load f3
+load _cpu::F3_0
+cmp_eq
+branch_false else_48
+load self
+get_attr _cpu::Cpu.mem
+load addr2
+load b
+call _mem::GuestMemory.write_u8 3
+pop
+jump endif_49
+label else_48
+load f3
+load _cpu::F3_1
+cmp_eq
+branch_false elif_50
+load self
+get_attr _cpu::Cpu.mem
+load addr2
+load b
+call _mem::GuestMemory.write_u16 3
+pop
+jump endif_49
+label elif_50
+load f3
+load _cpu::F3_2
+cmp_eq
+branch_false elif_51
+load self
+get_attr _cpu::Cpu.mem
+load addr2
+load b
+call _mem::GuestMemory.write_u32 3
+pop
+jump endif_49
+label elif_51
+load self
+sconst illegal_instruction
+call _cpu::Cpu._stop 2
+pop
+label endif_49
+jump endif_6
+label elif_47
+load op
+load _cpu::OP_BRANCH
+cmp_eq
+branch_false elif_52
+bconst false
+store taken
+load f3
+load _cpu::F3_0
+cmp_eq
+branch_false else_53
+load a
+load b
+cmp_eq
+store taken
+jump endif_54
+label else_53
+load f3
+load _cpu::F3_1
+cmp_eq
+branch_false elif_55
+load a
+load b
+cmp_ne
+store taken
+jump endif_54
+label elif_55
+load f3
+load _cpu::F3_4
+cmp_eq
+branch_false elif_56
+load a
+fx_wrap i32
+load b
+fx_wrap i32
+cmp_lt
+store taken
+jump endif_54
+label elif_56
+load f3
+load _cpu::F3_5
+cmp_eq
+branch_false elif_57
+load a
+fx_wrap i32
+load b
+fx_wrap i32
+cmp_ge
+store taken
+jump endif_54
+label elif_57
+load f3
+load _cpu::F3_6
+cmp_eq
+branch_false elif_58
+load a
+load b
+cmp_lt
+store taken
+jump endif_54
+label elif_58
+load f3
+load _cpu::F3_7
+cmp_eq
+branch_false elif_59
+load a
+load b
+cmp_ge
+store taken
+jump endif_54
+label elif_59
+load self
+sconst illegal_instruction
+call _cpu::Cpu._stop 2
+pop
+label endif_54
+load taken
+branch_false else_60
+load self
+get_attr _cpu::Cpu.pc
+load instr
+call _decode::imm_b 1
+fx_wrap u32
+fx_wadd u32
+store next_pc
+jump endif_61
+label else_60
+label endif_61
+jump endif_6
+label elif_52
+load op
+load _cpu::OP_JAL
+cmp_eq
+branch_false elif_62
+load self
+load rd_i
+load next_pc
+call _cpu::Cpu._set 3
+pop
+load self
+get_attr _cpu::Cpu.pc
+load instr
+call _decode::imm_j 1
+fx_wrap u32
+fx_wadd u32
+store next_pc
+jump endif_6
+label elif_62
+load op
+load _cpu::OP_JALR
+cmp_eq
+branch_false elif_63
+load self
+load rd_i
+load next_pc
+call _cpu::Cpu._set 3
+pop
+load a
+load instr
+call _decode::imm_i 1
+fx_wrap u32
+fx_wadd u32
+store target
+load target
+iconst 4294967294
+iand
+store next_pc
+jump endif_6
+label elif_63
+load op
+load _cpu::OP_LUI
+cmp_eq
+branch_false elif_64
+load self
+load rd_i
+load instr
+call _decode::imm_u 1
+fx_wrap u32
+call _cpu::Cpu._set 3
+pop
+jump endif_6
+label elif_64
+load op
+load _cpu::OP_AUIPC
+cmp_eq
+branch_false elif_65
+load self
+load rd_i
+load self
+get_attr _cpu::Cpu.pc
+load instr
+call _decode::imm_u 1
+fx_wrap u32
+fx_wadd u32
+call _cpu::Cpu._set 3
+pop
+jump endif_6
+label elif_65
+load op
+load _cpu::OP_FENCE
+cmp_eq
+branch_false elif_66
+jump endif_6
+label elif_66
+load op
+load _cpu::OP_SYSTEM
+cmp_eq
+branch_false elif_67
+load instr
+call _decode::imm_i 1
+iconst 1
+cmp_eq
+branch_false else_68
+load self
+sconst ebreak
+call _cpu::Cpu._stop 2
+pop
+jump endif_69
+label else_68
+load self
+sconst ecall
+call _cpu::Cpu._stop 2
+pop
+label endif_69
+jump endif_6
+label elif_67
+load self
+sconst illegal_instruction
+call _cpu::Cpu._stop 2
+pop
+label endif_6
+load self
+get_attr _cpu::Cpu.halted
+branch_true else_70
+load next_pc
+load self
+set_attr _cpu::Cpu.pc
+jump endif_71
+label else_70
+label endif_71
+none
+return
+func_end _cpu::Cpu.step
+func_begin _cpu::Cpu.run self max_steps
+iconst 0
+store taken
+label while_72
+load self
+get_attr _cpu::Cpu.halted
+branch_true endwhile_73
+load taken
+load max_steps
+cmp_lt
+branch_false endwhile_73
+load self
+call _cpu::Cpu.step 1
+pop
+load taken
+iconst 1
+iadd
+store taken
+jump while_72
+label endwhile_73
+load taken
+return
+func_end _cpu::Cpu.run
+class_def _cpu::Cpu _cpu::Cpu.regs,_cpu::Cpu.pc,_cpu::Cpu.mem,_cpu::Cpu.halted,_cpu::Cpu.exit_reason __init__,get,_set,_stop,step,run
+class_refs _cpu::Cpu 5
+func_begin core::machine::Machine.__init__ self ram_size entry
+load ram_size
+call _mem::GuestMemory 1
+load self
+set_attr core::machine::Machine.mem
+load self
+get_attr core::machine::Machine.mem
+load entry
+call _cpu::Cpu 2
+load self
+set_attr core::machine::Machine.cpu
+none
+return
+func_end core::machine::Machine.__init__
+func_begin core::machine::Machine.run self max_steps
+load self
+get_attr core::machine::Machine.cpu
+load max_steps
+call _cpu::Cpu.run 2
+return
+func_end core::machine::Machine.run
+func_begin core::machine::Machine.register self index
+load self
+get_attr core::machine::Machine.cpu
+load index
+call _cpu::Cpu.get 2
+return
+func_end core::machine::Machine.register
+class_def core::machine::Machine core::machine::Machine.mem,core::machine::Machine.cpu __init__,run,register
+class_refs core::machine::Machine 3
+iconst 3145875
+iconst 275
+iconst 1114387
+iconst 4293951635
+iconst 4261453027
+iconst 1048691
+list_new 6
+store words
+iconst 4096
+iconst 0
+call core::machine::Machine 2
+store m
+iconst 0
+store i
+label while_74
+load i
+load words
+list_len
+cmp_lt
+branch_false endwhile_75
+load m
+get_attr core::machine::Machine.mem
+load i
+iconst 4
+imul
+u32_from_int
+load words
+load i
+list_index
+call _mem::GuestMemory.write_u32 3
+pop
+load i
+iconst 1
+iadd
+store i
+jump while_74
+label endwhile_75
+load m
+iconst 100
+call core::machine::Machine.run 2
+store steps
+load steps
+iconst 12
+cmp_eq
+branch_true assert_76
+sconst trap: assertion failed
+call __exit_walk 0
+pop
+eprint_str
+pop
+iconst 70
+call sys.exit 1
+pop
+label assert_76
+load m
+iconst 1
+call core::machine::Machine.register 2
+iconst 0
+cmp_eq
+branch_true assert_77
+sconst trap: assertion failed
+call __exit_walk 0
+pop
+eprint_str
+pop
+iconst 70
+call sys.exit 1
+pop
+label assert_77
+load m
+iconst 2
+call core::machine::Machine.register 2
+iconst 3
+cmp_eq
+branch_true assert_78
+sconst trap: assertion failed
+call __exit_walk 0
+pop
+eprint_str
+pop
+iconst 70
+call sys.exit 1
+pop
+label assert_78
+load m
+get_attr core::machine::Machine.cpu
+get_attr _cpu::Cpu.exit_reason
+sconst ebreak
+str_eq
+branch_true assert_79
+sconst trap: assertion failed
+call __exit_walk 0
+pop
+eprint_str
+pop
+iconst 70
+call sys.exit 1
+pop
+label assert_79
+sconst test_machine: ok
+print_str
+pop
+call __exit_walk 0
+pop
+func_begin __exit_walk
+none
+return
+func_end __exit_walk

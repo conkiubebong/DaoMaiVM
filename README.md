@@ -18,12 +18,11 @@ module and is consumed here as a dependency, the same way any other Tigr project
 ## Project layout
 
 ```text
-app_main.tg     Entry point
-core/           VMM: address spaces, device dispatch, guest memory
-cpu/            Guest CPU front ends (decode + interpret, later JIT)
-devices/        Emulated devices
+app_main.tg     Entry point: runs a Machine with a hand-encoded instruction stream
+core/           The VMM: Machine (one guest CPU core over one guest address space) and,
+                once there is a trap/device-dispatch mechanism to build on, device dispatch
 docs/           Architecture notes and design decisions
-tests/          Integration tests and fixtures
+tests/          Integration tests
 ```
 
 ## Building
@@ -33,10 +32,12 @@ bootstrap one).
 
 ```powershell
 daomai install tigr-daomaidbt
-daomai run app_main.tg
+daomai run --path . app_main.tg
+powershell -ExecutionPolicy Bypass -File run_tests.ps1 -Daomai path\to\daomai.exe
 ```
 
 ## Documentation
 
 - [Architecture](docs/architecture.md)
 - [Compiler prerequisites](docs/compiler-prerequisites.md)
+- [Devices](docs/devices.md)

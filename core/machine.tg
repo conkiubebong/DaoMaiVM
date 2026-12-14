@@ -1,0 +1,36 @@
+"""A `Machine` ties one guest CPU core to one guest address space and runs it to completion.
+
+Today that means exactly one `daomaidbt.Cpu` over one `daomaidbt.GuestMemory`: there is no device
+dispatch yet (nothing in `daomaidbt.Cpu` calls back into host code on a memory access, so an MMIO
+region could not be intercepted even if one were mapped), and `Cpu` cannot be resumed once it
+halts (see tigr-daomaidbt's `docs/limitations.md`). See docs/architecture.md for what a real VMM
+still needs.
+"""
+
+from daomaidbt import GuestMemory, Cpu
+
+
+class Machine:
+    """One guest CPU core over one flat guest address space."""
+
+    mem: GuestMemory
+    cpu: Cpu
+
+    def __init__(self, ram_size: int, entry: u32) -> None:
+        self.mem = GuestMemory(ram_size)
+        self.cpu = Cpu(self.mem, entry)
+
+    def load_flat(self, data: list[u8], base: u32) -> None:
+        """Copy a flat guest binary image into RAM at `base`."""
+        self.mem.load(data, base)
+
+    def run(self, max_steps: int) -> int:
+        """Run the guest core until it halts or `max_steps` instructions have executed.
+
+        Returns the number of steps actually taken; check `self.cpu.exit_reason` and
+        `self.cpu.halted` for why it stopped.
+        """
+        return self.cpu.run(max_steps)
+
+    def register(self, index: u32) -> u32:
+        return self.cpu.get(index)
