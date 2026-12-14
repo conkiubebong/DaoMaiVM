@@ -1,0 +1,8 @@
+from daomaidbt import GuestMemory, Cpu
+
+mem = GuestMemory(4096)
+mem.write_u32(u32(0), u32(0x00500093))    # addi x1, x0, 5
+mem.write_u32(u32(4), u32(0x00100073))    # ebreak
+cpu = Cpu(mem, u32(0))
+cpu.run(100)
+print("x1 =", int(cpu.get(u32(1))), "exit:", cpu.exit_reason)

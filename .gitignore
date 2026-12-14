@@ -1,0 +1,8 @@
+/modules/
+/work/
+/out/
+/__tgcache__/
+*.exe
+*.pdb
+*.obj
+*.lock.tmp
