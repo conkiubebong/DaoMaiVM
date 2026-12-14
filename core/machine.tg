@@ -7,6 +7,7 @@ halts (see tigr-daomaidbt's `docs/limitations.md`). See docs/architecture.md for
 still needs.
 """
 
+from typing import Callable
 from daomaidbt import GuestMemory, Cpu
 
 
@@ -23,6 +24,17 @@ class Machine:
     def load_flat(self, data: list[u8], base: u32) -> None:
         """Copy a flat guest binary image into RAM at `base`."""
         self.mem.load(data, base)
+
+    def map_mmio(
+        self,
+        base: u32,
+        size: u32,
+        read: Callable[[u32, int], u32],
+        write: Callable[[u32, int, u32], None],
+    ) -> None:
+        """Map a device's `read`/`write` over `[base, base + size)`. See core/devices.tg and
+        docs/devices.md."""
+        self.mem.map_mmio(base, size, read, write)
 
     def run(self, max_steps: int) -> int:
         """Run the guest core until it halts or `max_steps` instructions have executed.

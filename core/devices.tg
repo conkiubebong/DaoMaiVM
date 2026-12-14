@@ -1,0 +1,25 @@
+"""Devices for a Machine, built on `daomaidbt.GuestMemory.map_mmio` (tigr_daomaidbt v0.2.0+):
+a device's `read`/`write` are called synchronously from inside `Cpu.step()` whenever the guest
+does a load/store in its mapped range, so dispatch needs no CPU resume support (unlike an
+`ECALL`-based syscall ABI, which `daomaidbt.Cpu` still cannot do — see docs/devices.md).
+"""
+
+
+class Uart:
+    """A minimal write-only UART: a write to its one register appends the low byte to `output`.
+    No input register, no interrupts, no FIFO status. Call `text()` to decode what was written
+    so far as UTF-8."""
+
+    output: list[u8]
+
+    def __init__(self) -> None:
+        self.output = []
+
+    def read(self, addr: u32, width: int) -> u32:
+        return u32(0)
+
+    def write(self, addr: u32, width: int, value: u32) -> None:
+        self.output.append((value & u32(0xFF)).wrapping_into(u8))
+
+    def text(self) -> str:
+        return self.output.decode_utf8()

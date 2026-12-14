@@ -6,7 +6,13 @@ url = "https://api.github.com/repos/conkiubebong/tigr-daomaidbt/releases/assets/
 sha256 = "ed698941fdf21821397ee89ea297518fb4a82b0f34af8f1751ed80372647f03a"
 
 [[package]]
-name = "tigr-elf"
-version = "v0.1.0"
-url = "https://api.github.com/repos/conkiubebong/tigr-elf/releases/assets/881971097"
+name = "tigr_daomaidbt"
+version = "v0.2.0"
+url = "https://github.com/conkiubebong/tigr_daomaidbt/releases/download/v0.2.0/tigr_daomaidbt-v0.2.0.zip"
+sha256 = "ba99b596d0f510a20055aa3b55de000fec2b561bdaba1734569ee7a8e1356b05"
+
+[[package]]
+name = "tigr_elf"
+version = "v0.1.1"
+url = "https://github.com/conkiubebong/tigr_elf/releases/download/v0.1.1/tigr_elf-v0.1.1.zip"
 sha256 = "5db49c8a7961df14a95efdab7f537178087ae5fcfb998a9ffedc2d6da329a422"

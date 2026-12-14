@@ -1,0 +1,25 @@
+from core.machine import Machine
+from core.devices import Uart
+
+uart = Uart()
+m = Machine(4096, u32(0))
+m.map_mmio(u32(0x2000), u32(0x10), uart.read, uart.write)
+
+words: list[u32] = [
+    u32(0x00002137),    # lui x2, 0x2             ; x2 = 0x2000 (the UART)
+    u32(0x04800093),    # addi x1, x0, 72         ; x1 = 'H'
+    u32(0x00110023),    # sb x1, 0(x2)            ; uart.write(0x2000, 1, 72)
+    u32(0x06900093),    # addi x1, x0, 105        ; x1 = 'i'
+    u32(0x00110023),    # sb x1, 0(x2)            ; uart.write(0x2000, 1, 105)
+    u32(0x00100073),    # ebreak
+]
+i: int = 0
+while i < len(words):
+    m.mem.write_u32(u32(i * 4), words[i])
+    i += 1
+
+m.run(100)
+assert m.cpu.exit_reason == "ebreak"
+assert uart.text() == "Hi"
+
+print("test_devices: ok")
