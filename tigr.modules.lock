@@ -1,11 +1,5 @@
 
 [[package]]
-name = "tigr-daomaidbt"
-version = "v0.1.1"
-url = "https://api.github.com/repos/conkiubebong/tigr-daomaidbt/releases/assets/874093929"
-sha256 = "ed698941fdf21821397ee89ea297518fb4a82b0f34af8f1751ed80372647f03a"
-
-[[package]]
 name = "tigr_daomaidbt"
 version = "v0.2.0"
 url = "https://github.com/conkiubebong/tigr_daomaidbt/releases/download/v0.2.0/tigr_daomaidbt-v0.2.0.zip"
