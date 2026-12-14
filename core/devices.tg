@@ -6,19 +6,58 @@ does a load/store in its mapped range, so dispatch needs no CPU resume support (
 
 
 class Uart:
-    """A minimal write-only UART: a write to its one register appends the low byte to `output`.
-    No input register, no interrupts, no FIFO status. Call `text()` to decode what was written
-    so far as UTF-8."""
+    """A minimal two-register UART, mapped at `base`:
 
+    - `base + 0` (DATA): write appends the low byte to `output`; read pops and returns the next
+      queued input byte (0 if none is queued — there is no error/empty signal on DATA itself,
+      check STATUS first).
+    - `base + 4` (STATUS): read-only. Bit 0 (TX ready) is always 1 (writes are consumed
+      immediately, there is no FIFO-full state). Bit 1 (RX ready) is 1 while input is queued.
+      A write to STATUS is accepted and ignored.
+
+    No interrupts: a guest must poll STATUS. Call `feed()` to queue input from the host side, and
+    `text()` to decode what was written to DATA (the output) so far as UTF-8.
+    """
+
+    base: u32
     output: list[u8]
+    input: list[u8]
+    input_pos: int
 
-    def __init__(self) -> None:
+    def __init__(self, base: u32) -> None:
+        self.base = base
         self.output = []
+        self.input = []
+        self.input_pos = 0
+
+    def feed(self, text: str) -> None:
+        """Queue `text`'s UTF-8 bytes for the guest to read, one per DATA read, in order."""
+        data: list[u8] = text.encode_utf8z()
+        data.resize(len(data) - 1)    # drop the NUL terminator
+        start: int = len(self.input)
+        self.input.resize(start + len(data))
+        self.input.copy_from(data, 0, start, len(data))
+
+    def has_input(self) -> bool:
+        return self.input_pos < len(self.input)
 
     def read(self, addr: u32, width: int) -> u32:
+        offset: u32 = addr.wrapping_sub(self.base)
+        if offset == u32(4):
+            status: u32 = u32(1)
+            if self.has_input():
+                status = status | u32(2)
+            return status
+        if self.has_input():
+            byte: u32 = u32(self.input[self.input_pos])
+            self.input_pos += 1
+            return byte
         return u32(0)
 
     def write(self, addr: u32, width: int, value: u32) -> None:
+        offset: u32 = addr.wrapping_sub(self.base)
+        if offset == u32(4):
+            return
         self.output.append((value & u32(0xFF)).wrapping_into(u8))
 
     def text(self) -> str:
