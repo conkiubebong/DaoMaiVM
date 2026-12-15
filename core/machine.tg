@@ -7,6 +7,10 @@ tigr_daomaidbt's `docs/limitations.md`), and has no interrupt/trap mechanism at 
 RV32I base-ISA interpreter with no Zicsr, no `mtvec`/`mip`/`mie`/`mret`. `run()`'s interrupt
 support here is therefore a **host-level, cooperative** mechanism, not a RISC-V hardware trap:
 see `add_irq_source` and docs/devices.md#interrupts.
+
+There is also no wall-clock time anywhere in `Machine`: a device that needs to count time (e.g.
+a timer) is driven by `add_tick_source`, called once per instruction `run` actually retires —
+"ticks" means "guest instructions executed", not seconds. See docs/devices.md#timer.
 """
 
 from typing import Callable
@@ -19,11 +23,13 @@ class Machine:
     mem: GuestMemory
     cpu: Cpu
     irq_sources: list[Callable[[], bool]]
+    tick_sources: list[Callable[[], None]]
 
     def __init__(self, ram_size: int, entry: u32) -> None:
         self.mem = GuestMemory(ram_size)
         self.cpu = Cpu(self.mem, entry)
         self.irq_sources = []
+        self.tick_sources = []
 
     def load_flat(self, data: list[u8], base: u32) -> None:
         """Copy a flat guest binary image into RAM at `base`."""
@@ -55,6 +61,15 @@ class Machine:
             i += 1
         return False
 
+    def add_tick_source(self, tick: Callable[[], None]) -> None:
+        """Register a device that advances once per instruction `run` actually executes.
+        `tick()` is called immediately before each `self.cpu.step()` — never when `run` stops
+        early for a pending interrupt or a halt. There is no wall-clock time anywhere in
+        `Machine`: "one tick" means "one guest instruction retired", nothing else. Typically a
+        device's own `tick` method, e.g. `machine.add_tick_source(timer.tick)`; see
+        docs/devices.md#timer."""
+        self.tick_sources.append(tick)
+
     def run(self, max_steps: int) -> int:
         """Run the guest core until it halts, `max_steps` instructions have executed, or an
         interrupt is pending (checked before each instruction, so a pending interrupt stops
@@ -70,6 +85,10 @@ class Machine:
         while not self.cpu.halted and taken < max_steps:
             if self.irq_pending():
                 break
+            i: int = 0
+            while i < len(self.tick_sources):
+                self.tick_sources[i]()
+                i += 1
             self.cpu.step()
             taken += 1
         return taken

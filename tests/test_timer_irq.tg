@@ -1,0 +1,60 @@
+from core.machine import Machine
+from core.devices import Timer
+
+timer = Timer(u32(0x3000), u32(3))    # fires every 3 ticks (= 3 guest instructions)
+m = Machine(4096, u32(0))
+m.map_mmio(u32(0x3000), u32(0x10), timer.read, timer.write)
+m.add_irq_source(timer.irq)
+m.add_tick_source(timer.tick)
+
+words: list[u32] = [
+    u32(0x00100093),    # addi x1, x0, 1
+    u32(0x00100093),    # addi x1, x0, 1
+    u32(0x00100093),    # addi x1, x0, 1
+    u32(0x00100093),    # addi x1, x0, 1
+    u32(0x00100093),    # addi x1, x0, 1
+    u32(0x00100073),    # ebreak
+]
+i: int = 0
+while i < len(words):
+    m.mem.write_u32(u32(i * 4), words[i])
+    i += 1
+
+# Direct tick() checks, no Cpu involved: period 3, so the 3rd tick sets pending and reloads.
+t = Timer(u32(0x4000), u32(3))
+assert int(t.read(u32(0x4000), 4)) == 0
+t.tick()
+assert int(t.read(u32(0x4000), 4)) == 1
+assert not t.irq()
+t.tick()
+t.tick()
+assert int(t.read(u32(0x4000), 4)) == 0    # reloaded
+assert t.irq()
+t.write(u32(0x4008), 4, u32(1))    # ack STATUS
+assert not t.irq()
+
+# period 0 disables the timer entirely.
+t0 = Timer(u32(0x5000), u32(0))
+t0.tick()
+t0.tick()
+assert int(t0.read(u32(0x5000), 4)) == 0
+assert not t0.irq()
+
+# Through Machine.run(): tick_sources fire once per instruction actually retired, right before
+# irq_pending() stops the loop. After 3 instructions the timer's interrupt is pending, so `run`
+# refuses the 4th step even though it was asked for more.
+assert m.run(10) == 3
+assert not m.cpu.halted
+assert m.irq_pending()
+assert timer.irq()
+
+# Acknowledge by writing STATUS; `run` can then make progress again, the timer keeps counting,
+# and fires again exactly on the 6th instruction (ebreak), at which point the Cpu halts first.
+timer.write(u32(0x3008), 4, u32(1))
+assert not timer.irq()
+assert m.run(10) == 3
+assert m.cpu.halted
+assert m.cpu.exit_reason == "ebreak"
+assert timer.irq()    # fired again right as the last instruction retired
+
+print("test_timer_irq: ok")

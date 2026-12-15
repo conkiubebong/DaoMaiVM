@@ -4,16 +4,19 @@ Device dispatch works via `daomaidbt.GuestMemory.map_mmio` (tigr_daomaidbt v0.2.
 `Cpu.step()` reaches every load, store and instruction fetch through `GuestMemory`'s
 `read_*`/`write_*` methods, and `map_mmio` lets a mapped address range call back into host code
 (a plain Tigr function value) instead of touching RAM. See `core/devices.tg` for `Uart`, a
-two-register (DATA/STATUS) UART with both directions:
+two-register (DATA/STATUS) UART with both directions, and `Timer`, a tick-driven periodic timer:
 
 - [tests/test_devices.tg](../tests/test_devices.tg) — a guest program (`lui`/`addi`/`sb`) writing
   through it (host-side: `uart.text()`).
 - [tests/test_uart_input.tg](../tests/test_uart_input.tg) — the host queues input with
   `uart.feed(text)`; a guest program (`lui`/`lb`/`sb`) reads it off the DATA register and echoes
   it back out, polling the STATUS register's RX-ready bit along the way.
+- [tests/test_timer_irq.tg](../tests/test_timer_irq.tg) — direct `tick()`/register checks, plus a
+  guest program that runs until the timer's interrupt fires, mid-run and again right at `ebreak`.
 
-`Uart.irq()` and `Machine.add_irq_source` add a host-level interrupt line on top of this — see
-[Interrupts](#interrupts) for what that does and does not mean.
+`Uart.irq()`/`Timer.irq()` and `Machine.add_irq_source` add a host-level interrupt line on top of
+this — see [Interrupts](#interrupts) for what that does and does not mean. `Timer` also needs
+`Machine.add_tick_source` — see [Timer](#timer).
 
 This covers MMIO (`LW`/`SW`/`LB`/`SB`/...) — real device registers. It does **not** cover a
 syscall-style ABI: a guest `ECALL` still just halts the core (`exit_reason = "ecall"`), and once
@@ -30,6 +33,29 @@ to be reached via `ECALL` rather than a memory-mapped register is not buildable 
 `feed(text)` queues `text`'s UTF-8 bytes for a guest to read off DATA, in order. `text()` decodes
 everything written to DATA so far as UTF-8. There is no FIFO-full state and no interrupt: DATA
 always accepts a write, and a guest must poll STATUS before relying on DATA having real input.
+
+## Timer
+
+`Timer` is the one device here that isn't purely reactive to guest loads/stores: it needs
+something to drive the passage of time. There is no wall-clock anywhere in `Machine` — instead,
+`Machine.add_tick_source(timer.tick)` registers a callback that `run()` calls once per guest
+instruction it actually retires (never when `run` stops early for a halt or a pending interrupt).
+"One tick" means "one instruction executed", nothing about real elapsed time; a guest that
+executes instructions faster or slower in wall-clock terms still sees the same number of ticks
+per instruction.
+
+Three registers at `base`:
+
+| Offset | Register | Read | Write |
+|---|---|---|---|
+| `+0` | COUNT | ticks since the last reload (0 if PERIOD is 0) | — |
+| `+4` | PERIOD | ticks between interrupts | sets the period; 0 disables the timer |
+| `+8` | STATUS | bit 0 = interrupt pending | any value acknowledges (clears) the pending bit |
+
+When `count + 1` reaches `period`, `tick()` reloads `count` to 0 and sets the pending bit —
+level-triggered the same way `Uart.irq()` is: falling behind does not queue up multiple pending
+interrupts, there is just one bit that stays set until acknowledged. Register the interrupt line
+the same way as `Uart`'s: `machine.add_irq_source(timer.irq)`.
 
 ## Interrupts
 

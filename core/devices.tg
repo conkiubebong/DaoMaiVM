@@ -68,3 +68,66 @@ class Uart:
 
     def text(self) -> str:
         return self.output.decode_utf8()
+
+
+class Timer:
+    """A minimal periodic timer, mapped at `base` with three registers:
+
+    - `base + 0` (COUNT): read-only. Ticks since the last reload (0 if `PERIOD` is 0).
+    - `base + 4` (PERIOD): read/write. Ticks between interrupts; 0 disables the timer (COUNT
+      stays 0, `irq()` never asserts).
+    - `base + 8` (STATUS): read-only, bit 0 is the pending interrupt. A write to STATUS (any
+      value) acknowledges it: clears the bit so `irq()` deasserts.
+
+    There is no wall-clock time involved anywhere: `tick()` must be driven by
+    `Machine.add_tick_source(timer.tick)`, which calls it once per guest instruction `run()`
+    actually retires (see docs/devices.md#timer) — "one tick" means "one instruction", not one
+    unit of real time. When `count + 1 >= period` (and `period > 0`), `tick()` reloads `count`
+    to 0 and sets `pending`; it does not accumulate multiple pending interrupts if the guest
+    falls behind (level-triggered, not a counting queue).
+    """
+
+    base: u32
+    count: u32
+    period: u32
+    pending: bool
+
+    def __init__(self, base: u32, period: u32) -> None:
+        self.base = base
+        self.count = u32(0)
+        self.period = period
+        self.pending = False
+
+    def tick(self) -> None:
+        """Advance by one instruction. Call via `Machine.add_tick_source(timer.tick)`, never
+        directly from guest code."""
+        if self.period == u32(0):
+            return
+        self.count += u32(1)
+        if self.count >= self.period:
+            self.count = u32(0)
+            self.pending = True
+
+    def irq(self) -> bool:
+        """Level-triggered timer interrupt line: asserted while `pending` is set. Register with
+        `machine.add_irq_source(timer.irq)`; see docs/devices.md#interrupts."""
+        return self.pending
+
+    def read(self, addr: u32, width: int) -> u32:
+        offset: u32 = addr.wrapping_sub(self.base)
+        if offset == u32(4):
+            return self.period
+        if offset == u32(8):
+            if self.pending:
+                return u32(1)
+            return u32(0)
+        return self.count
+
+    def write(self, addr: u32, width: int, value: u32) -> None:
+        offset: u32 = addr.wrapping_sub(self.base)
+        if offset == u32(4):
+            self.period = value
+            return
+        if offset == u32(8):
+            self.pending = False
+            return

@@ -11,7 +11,9 @@ DaoMaiVM is split into:
     module) into a fresh `Machine`, copying `PT_LOAD` segments and zero-filling bss.
   - `devices.tg` — devices, dispatched through MMIO (`Machine.map_mmio`) with a host-level,
     cooperative interrupt line (`Machine.add_irq_source`/`run()`, not a RISC-V hardware trap).
-    `Uart`, a two-register (DATA/STATUS) UART, so far. See [docs/devices.md](devices.md).
+    `Uart`, a two-register (DATA/STATUS) UART, and `Timer`, a periodic timer driven by
+    `Machine.add_tick_source` (ticks = instructions retired, no wall-clock), so far. See
+    [docs/devices.md](devices.md).
 
 ## Why modules, not vendored source
 
