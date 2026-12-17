@@ -4,7 +4,7 @@
 |---|---|---|---|
 | Windows x64 | `proc_windows`, local control protocol, host hypervisor capability probe | DaoMaiUI Win32 | native UI build, ISO/profile smoke |
 | Linux x64 | `proc_linux` + `tigr_posix`, workspace, bounded raw-storage filesystem adapter and lightweight MCP stdio companion | DaoMaiUI X11 Manager shell with real start/stop/reap, tabs, context menu and LAN selection; packaged lock remains v0.3.22 | Linux ELF compile, X11 C shim `-Werror`, render/key contracts, Xvfb MCP/UI smoke including lifecycle and context actions |
-| macOS x64/arm64 | target-neutral core, Darwin process lifecycle, bounded pipe capture, workspace restore/save, bounded raw data create/resize/full clone and focused Unix-socket control transport; native restore helper now owns IPSW install/start/stop on Darwin | DaoMaiUI native backend remains pending | companion builds, signed helper CI and protocol smoke; actual IPSW install/runtime smoke still required |
+| macOS x64/arm64 | target-neutral core, Darwin process lifecycle, bounded pipe capture, workspace restore/save, bounded raw data create/resize/full clone and focused Unix-socket control transport; native restore helper now owns IPSW install/start/stop on Darwin | DaoMaiUI Cocoa adapter and `desktop/app_macos.tg` Manager shell; native helper owns lifecycle/reaping | Cocoa source contract and Tigr graph pass on Windows; actual macOS SDK build, IPSW install/runtime and native window smoke remain Apple-host gates |
 | Android arm64/armv7 | target-neutral profile/backend/session core builds for both targets | no mobile shell/process adapter yet | `tests/run_portable_targets.ps1`; tracked as port work, not claimed complete |
 
 Windows WHPX is now capability-probed with the correct four-byte

@@ -17,7 +17,7 @@ gates.
 | Cloud Hypervisor specialized backend | Source-built Linux binary plus version/API/kernel probe | PASS source/API; live start requires KVM |
 | Fast launch preflight | `run_daomaivm.ps1 -Doctor` checks compiler, manifest, overlay and paths | PASS |
 | Linux lifecycle | WSL process/QMP/MCP smoke and Linux Xvfb Manager lifecycle actions | PASS software path and desktop shell; KVM host-gated |
-| macOS target | ARM64/x64 companion builds, signed helper CI, native restore/start/stop bridge and protocol smoke | Source/contract PASS; actual IPSW install/boot and native DaoMaiUI window remain Apple-host gated |
+| macOS target | ARM64/x64 companion builds, signed helper CI, native restore/start/stop bridge, Cocoa DaoMaiUI adapter source and `desktop/app_macos.tg` Manager shell | Source/contract PASS; actual SDK build, IPSW install/boot and native window remain Apple-host gated |
 | Compiler closure ownership | DaoMai 0.2.31 official ownership fixtures pass 54/54; no new leak in the DaoMaiVM audit | PASS for current scope; future upstream callback extensions remain separate |
 
 ## Canonical commands

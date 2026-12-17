@@ -1,0 +1,167 @@
+"""Native macOS DaoMaiUI Manager shell.
+
+The first argument is the native helper executable and the second is an
+optional local restore image. The UI owns tabs and semantic actions; the
+bounded Darwin process bridge owns lifecycle and reaping.
+"""
+
+import sys
+from daomaiui.core.context import Ui
+from daomaiui.core.types import UiInput
+from daomaiui.platform.macos import UiWindow
+from daomaiui.render.raster import UiFramebuffer
+#if feature("ui-debug")
+from daomaiui.debug.server import UiDebugServer
+#endif
+from control.backend import HostCapabilities
+from control.manager import VmManager
+from control.macos_network import macos_network_interfaces
+from control.macos_pipe_process_light import DarwinPipeChild
+from control.macos_runtime_start_light import start_macos_vm_capture
+from control.profile import PortForward, VmProfile
+
+
+#if feature("ui-debug")
+class UiInspector:
+    server: UiDebugServer
+    def __init__(self, port: int, token: str) -> None:
+        self.server = UiDebugServer(port, token)
+    def take_action(self) -> str:
+        return self.server.take_action()
+    def poll(self, ui: Ui, framebuffer: UiFramebuffer) -> None:
+        self.server.poll_frame(ui, framebuffer)
+    def close(self) -> None:
+        self.server.close()
+#else
+class UiInspector:
+    def __init__(self, port: int, token: str) -> None: pass
+    def take_action(self) -> str: return ""
+    def poll(self, ui: Ui, framebuffer: UiFramebuffer) -> None: pass
+    def close(self) -> None: pass
+#endif
+
+
+def start_vm(manager: VmManager, profile: VmProfile, helper: str) -> DarwinPipeChild:
+    return start_macos_vm_capture(manager, profile.id, helper, 1048576)
+
+
+def stop_vm(child: DarwinPipeChild, manager: VmManager) -> None:
+    if child.running: child.stop()
+    manager.records[0].session.state = "stopped"
+
+
+def main() -> None:
+    argv: list[str] = sys.argv
+    helper: str = argv[0] if len(argv) > 0 else ""
+    restore: str = argv[1] if len(argv) > 1 else ""
+    window = UiWindow()
+    if not window.open("DaoMaiVM", 1100, 720): return
+    ui = Ui()
+    inp = UiInput()
+    framebuffer = UiFramebuffer()
+    manager = VmManager()
+    host = HostCapabilities("macos", "aarch64", False, False, helper != "",
+                            False, False, False, False)
+    profile = VmProfile("macos-1", "macOS VM 1", "aarch64", "virt", 4096, 4,
+                        restore, "", "raw", "", "nat", "", "",
+                        [PortForward("tcp", "127.0.0.1", 22041, 22)], "macos")
+    manager.register(profile, host, "macos", "ipsw", False, True)
+    child = DarwinPipeChild()
+    selected: bool = False
+    running: bool = False
+    notice: str = "Ready"
+    clock_ms: int = 0
+    interfaces = macos_network_interfaces()
+    ui_debug = UiInspector(8767, "daomaivm-ui")
+
+    while window.poll(inp, 16):
+        clock_ms += 16
+        inp.time_ms = clock_ms
+        action = ui_debug.take_action()
+        if action == "new_vm" or action == "start_vm:" + profile.id:
+            selected = True
+            if not running: child = start_vm(manager, profile, helper)
+            running = child.running
+            notice = "Started macOS VM" if running else "Start failed: " + manager.records[0].session.last_error
+        elif action == "stop_vm:" + profile.id:
+            selected = True
+            stop_vm(child, manager)
+            running = False
+            notice = "Stopped macOS VM"
+        elif action == "manager": selected = False
+        elif action == "select_vm:" + profile.id: selected = True
+        elif action.find("network_vm:") == 0:
+            parts = action.split(":")
+            if len(parts) >= 3 and parts[1] == profile.id and not running:
+                mode = parts[2]
+                iface = parts[3] if len(parts) >= 4 else ""
+                if mode == "nat" or mode == "none":
+                    profile.network_mode = mode
+                    profile.network_interface = ""
+                    notice = "Network set: " + mode
+                elif mode == "lan" and iface in interfaces:
+                    profile.network_mode = "lan"
+                    profile.network_interface = iface
+                    notice = "LAN set: " + iface
+        ui.begin_frame(inp)
+        ui.begin_column()
+        ui.label("DaoMaiVM  /  macOS Workspace")
+        ui.begin_row()
+        if ui.button("Manager"): selected = False
+        if ui.button(profile.name): selected = True
+        if ui.begin_context_menu("macos-vm-context"):
+            if ui.menu_item("Open tab"): selected = True
+            if ui.menu_item_enabled("Start", not running):
+                child = start_vm(manager, profile, helper)
+                running = child.running
+                notice = "Started macOS VM" if running else "Start failed"
+            if ui.menu_item_enabled("Stop", running):
+                stop_vm(child, manager)
+                running = False
+                notice = "Stopped macOS VM"
+            ui.menu_separator()
+            if ui.menu_item_enabled("Use NAT", not running):
+                profile.network_mode = "nat"
+                profile.network_interface = ""
+            if ui.menu_item_enabled("No network", not running):
+                profile.network_mode = "none"
+                profile.network_interface = ""
+            for iface in interfaces:
+                if iface != "lo" and ui.menu_item_enabled("Use LAN " + iface, not running):
+                    profile.network_mode = "lan"
+                    profile.network_interface = iface
+            ui.end_context_menu()
+        ui.end_row()
+        if not selected:
+            ui.label("VM Manager")
+            ui.label("macOS ARM64  /  native helper lifecycle")
+            ui.label("Restore image: " + (restore if restore != "" else "not selected"))
+            if ui.button("Open macOS tab"): selected = True
+        else:
+            ui.label(profile.name + "  /  " + profile.arch)
+            ui.label("State: " + manager.records[0].session.state)
+            ui.label("Network: " + profile.network_mode +
+                     (" (" + profile.network_interface + ")" if profile.network_mode == "lan" else ""))
+            ui.begin_row()
+            if ui.button("Start") and not running:
+                child = start_vm(manager, profile, helper)
+                running = child.running
+                notice = "Started macOS VM" if running else "Start failed"
+            if ui.button("Stop") and running:
+                stop_vm(child, manager)
+                running = False
+                notice = "Stopped macOS VM"
+            if ui.button("Back to Manager"): selected = False
+            ui.end_row()
+        ui.label("Notice: " + notice)
+        ui.end_column()
+        ui.end_frame()
+        window.render_and_present(framebuffer, ui.draw)
+        ui_debug.poll(ui, framebuffer)
+        inp.frame_done()
+    if running: child.stop()
+    ui_debug.close()
+    window.close()
+
+
+main()
