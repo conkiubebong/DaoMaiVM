@@ -3,13 +3,13 @@
 ## Active wave
 
 - Branch: `main`
-- Last merged wave: DaoMaiVM DaoMaiUI v0.3.24 lock/release integration (`v0.1.14`)
-- Current wave: Android architecture-aware AVD routing
-- Base: `main` at `5ed7b70`
-- Delivered in this wave: published DaoMaiUI v0.3.24 lock update, verified
-  remote ZIP hash/metadata, and release-aware documentation.
+- Last merged wave: Android AVD architecture preflight and live MCP lifecycle (`v0.1.17`)
+- Current wave: host-backed ARM AVD provisioning and native platform gates
+- Base: `main` at `813819d`
+- Delivered in this wave: explicit per-architecture AVD registration preflight,
+  51/51 Tigr tests, and live x86_64 MCP boot/reap with exact process cleanup.
 - Remaining host gate: provision ARMv7/ARM64 AVDs before claiming those live
-  architecture lifecycles.
+  architecture lifecycles; native macOS and Linux KVM remain host-dependent.
 
 Before a scoped commit, run the affected Tigr/MCP gates, inspect the staged file
 list, and keep this mapping with the handoff. At wave end, audit branch and
