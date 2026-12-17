@@ -1,7 +1,8 @@
 """Windows lifecycle runtime owned by the MCP companion process."""
 
 from control.discovery_windows import find_compatibility_backend, find_image_tool, find_native_microvm, find_native_microvm_alt
-from control.discovery_windows import find_android_emulator, find_android_adb, android_avd_name, android_avd_home, android_avd_port
+from control.discovery_windows import find_android_emulator, find_android_adb, android_avd_name_for_arch, android_avd_home, android_avd_wipe_data
+from control.discovery_windows import android_avd_port_for_arch
 from control.android_avd_windows import build_android_avd_plan
 from control.manager import VmManager
 from control.process_windows import WindowsProcessSession
@@ -93,11 +94,11 @@ class WindowsMcpRuntime:
             adb_executable = find_android_adb()
             if adb_executable == "":
                 return "error: adb executable was not found"
-            avd_port = android_avd_port()
+            avd_port = android_avd_port_for_arch(record.profile.arch)
             if avd_port == 0:
                 return "error: Android emulator port is invalid"
-            plan = build_android_avd_plan(executable, android_avd_name(),
-                                          android_avd_home(), avd_port)
+            plan = build_android_avd_plan(executable, android_avd_name_for_arch(record.profile.arch),
+                                          android_avd_home(), avd_port, android_avd_wipe_data())
         elif backend == "native-microvm":
             executable = find_native_microvm()
         elif backend == "native-microvm-alt":
@@ -119,7 +120,7 @@ class WindowsMcpRuntime:
         self.manager.process_started(requested_vm_id)
         ready: bool = record.profile.qmp_path == "" and not is_android_avd
         if is_android_avd:
-            serial = "emulator-" + str(android_avd_port())
+            serial = "emulator-" + str(avd_port)
             attempt = 0
             while attempt < 120:
                 adb_plan = build_adb_plan(serial, ["getprop", "sys.boot_completed"])

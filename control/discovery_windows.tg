@@ -3,6 +3,7 @@
 from proc_command import LOOK_OK, ProcLook
 from proc_windows import proc_find_program, proc_getenv
 from tigrfs_windows import exists
+from control.android_avd_windows import android_avd_arch_key, android_avd_default_port
 
 
 @extern("C", dll="kernel32.dll")
@@ -149,13 +150,40 @@ def android_avd_name() -> str:
     return value if value != "" else "tigr-x86-64-api35"
 
 
+def android_avd_name_for_arch(arch: str) -> str:
+    key = android_avd_arch_key(arch)
+    value = proc_getenv("DAOMAIVM_ANDROID_AVD_" + key)
+    if value != "": return value
+    generic = proc_getenv("DAOMAIVM_ANDROID_AVD")
+    if generic != "": return generic
+    if key == "X86_64": return "tigr-x86-64-api35"
+    return "tigr-" + key.lower() + "-api35"
+
+
 def android_avd_home() -> str:
     return proc_getenv("DAOMAIVM_ANDROID_AVD_HOME")
+
+
+def android_avd_wipe_data() -> bool:
+    value = proc_getenv("DAOMAIVM_ANDROID_AVD_WIPE_DATA")
+    return value == "1" or value.lower() == "true" or value.lower() == "yes"
 
 
 def android_avd_port() -> int:
     value: str = proc_getenv("DAOMAIVM_ANDROID_EMULATOR_PORT")
     if value == "": return 5560
+    try:
+        port: int = int(value)
+        return port
+    except Exception:
+        return 0
+
+
+def android_avd_port_for_arch(arch: str) -> int:
+    key = android_avd_arch_key(arch)
+    value = proc_getenv("DAOMAIVM_ANDROID_EMULATOR_PORT_" + key)
+    if value == "": value = proc_getenv("DAOMAIVM_ANDROID_EMULATOR_PORT")
+    if value == "": return android_avd_default_port(arch)
     try:
         port: int = int(value)
         return port

@@ -1,3 +1,3 @@
 {"format":1,"manifests":[
-  {"path":"tigr.toml","name":"daomaivm","version":"0.1.12","sha256":"62e07924f17bfa99a80ea340edc9663c50eb82e137f70989e400c212554ca4ab"}
+  {"path":"tigr.toml","name":"daomaivm","version":"0.1.13","sha256":"f6e4feb40a3969eee1e2a4c0d70456271805350facf397d6b9b4b0d176ab08a3"}
 ]}

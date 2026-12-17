@@ -1,4 +1,4 @@
-from control.android_avd_windows import build_android_avd_plan
+from control.android_avd_windows import android_avd_arch_key, android_avd_default_port, build_android_avd_plan
 
 plan = build_android_avd_plan("F:\\Android_Build\\emulator\\emulator.exe",
                               "tigr-x86-64-api35", "F:\\Android_Build\\avd", 5560)
@@ -8,6 +8,14 @@ assert plan.args[2] == "-port"
 assert plan.args[3] == "5560"
 assert plan.environment_name == "ANDROID_AVD_HOME"
 assert plan.environment_value == "F:\\Android_Build\\avd"
+assert "-wipe-data" not in plan.args
+fresh = build_android_avd_plan("emulator.exe", "test", "", 5560, True)
+assert fresh.args[len(fresh.args) - 1] == "-wipe-data"
+assert android_avd_arch_key("arm64-v8") == "AARCH64"
+assert android_avd_arch_key("armv7-a") == "ARMV7"
+assert android_avd_arch_key("x86_64") == "X86_64"
+assert android_avd_default_port("aarch64") == 5564
+assert android_avd_default_port("armv7") == 5566
 try:
     build_android_avd_plan("emulator.exe", "", "", 5560)
     raise ValueError("empty AVD name was accepted")
