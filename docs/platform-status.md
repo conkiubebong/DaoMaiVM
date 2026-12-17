@@ -3,7 +3,7 @@
 | Host | Control/process path | Desktop shell | Evidence |
 |---|---|---|---|
 | Windows x64 | `proc_windows`, local control protocol, host hypervisor capability probe | DaoMaiUI Win32 | native UI build, ISO/profile smoke |
-| Linux x64 | `proc_linux` + `tigr_posix`, workspace, bounded raw-storage filesystem adapter and lightweight MCP stdio companion | DaoMaiUI X11 source adapter + Linux Manager shell; packaged lock remains v0.3.22 | Linux ELF compile, no-display exit, X11 C shim `-Werror`, render/key contracts; real X-server click smoke pending |
+| Linux x64 | `proc_linux` + `tigr_posix`, workspace, bounded raw-storage filesystem adapter and lightweight MCP stdio companion | DaoMaiUI X11 source adapter + Linux Manager shell; packaged lock remains v0.3.22 | Linux ELF compile, no-display exit, X11 C shim `-Werror`, render/key contracts, Xvfb health/action/snapshot smoke; physical X-server click smoke pending |
 | macOS x64/arm64 | target-neutral core, Darwin process lifecycle, bounded pipe capture, workspace restore/save, bounded raw data create/resize/full clone and focused Unix-socket control transport; native restore helper now owns IPSW install/start/stop on Darwin | DaoMaiUI native backend remains pending | companion builds, signed helper CI and protocol smoke; actual IPSW install/runtime smoke still required |
 | Android arm64/armv7 | target-neutral profile/backend/session core builds for both targets | no mobile shell/process adapter yet | `tests/run_portable_targets.ps1`; tracked as port work, not claimed complete |
 

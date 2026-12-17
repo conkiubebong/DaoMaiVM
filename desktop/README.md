@@ -87,11 +87,12 @@ powershell -ExecutionPolicy Bypass -File tests\run_android_ap_worker_smoke.ps1
 
 The Linux native shell is available as `desktop/app_linux.tg` when the DaoMaiUI
 source checkout (or a release containing `daomaiui.platform.linux_x11`) is on
-the module path. It starts on the Manager tab, creates VM tabs, and exercises
+the module path. Use the `linux` overlay so the POSIX network layer is selected
+instead of the default Windows module. It starts on the Manager tab, creates VM tabs, and exercises
 the typed lifecycle model without starting a guest process during UI startup:
 
 ```powershell
-daomai build desktop/app_linux.tg --path . --path E:\github\tigr_daomaiui --target linux-x64 --release -o work/daomaivm-linux
+daomai build desktop/app_linux.tg --features ui-debug --path linux --path . --path E:\github\tigr_daomaiui --path modules\tigr_net --target linux-x64 --release -o work/daomaivm-linux
 ```
 
 The Linux and macOS shells use the same control model; macOS still requires a
