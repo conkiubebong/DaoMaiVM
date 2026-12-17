@@ -7,7 +7,7 @@ gates.
 | Requirement | Current evidence | State |
 |---|---|---|
 | Manager opens first, VM tabs and right-click actions | `desktop/app_windows.tg`, UI source gate, DaoMaiUI MCP smoke | PASS on Windows |
-| MCP can read/control UI | `ui_snapshot`, `ui_events`, `ui_pick`, authenticated semantic actions; runtime smoke | PASS |
+| MCP can read/control UI | DaoMai 0.2.31 `mcp --json`; authenticated `ui_snapshot`, bounded `ui.screenshot`, `ui_events`, `ui_pick`, semantic actions; runtime smoke | PASS on Windows debug build |
 | Tests use Tigr/`daomai run` | `run_tests.ps1`, all `tests/test_*.tg` | PASS |
 | Memory/churn regression | `run_memory_audit.ps1` with DaoMai 0.2.31: `single_live=5`, `churn_live=0`, `wide_shape_live=0`, `mmio_fixed_live=0`; compiler `check_mem.ps1`: 54/54 | PASS |
 | ISO/IMG profiles and network/storage actions | full verification: workspace, storage, NAT/LAN/ports, clone/resize; QEMU kernel/initrd boot marker smoke | PASS on Windows/WSL; ISO console-level guest marker remains image/firmware dependent |
