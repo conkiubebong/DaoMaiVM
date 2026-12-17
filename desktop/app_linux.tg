@@ -11,10 +11,43 @@ from daomaiui.core.context import Ui
 from daomaiui.core.types import UiInput
 from daomaiui.platform.linux_x11 import UiWindow
 from daomaiui.render.raster import UiFramebuffer
+#if feature("ui-debug")
+from daomaiui.debug.server import UiDebugServer
+#endif
 from control.backend import HostCapabilities
-from control.discovery_linux import has_kvm_linux
 from control.manager import VmManager
 from control.profile import PortForward, VmProfile
+
+
+#if feature("ui-debug")
+class UiInspector:
+    server: UiDebugServer
+
+    def __init__(self, port: int, token: str) -> None:
+        self.server = UiDebugServer(port, token)
+
+    def take_action(self) -> str:
+        return self.server.take_action()
+
+    def poll(self, ui: Ui, framebuffer: UiFramebuffer) -> None:
+        self.server.poll_frame(ui, framebuffer)
+
+    def close(self) -> None:
+        self.server.close()
+#else
+class UiInspector:
+    def __init__(self, port: int, token: str) -> None:
+        pass
+
+    def take_action(self) -> str:
+        return ""
+
+    def poll(self, ui: Ui, framebuffer: UiFramebuffer) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+#endif
 
 
 def make_profile(index: int) -> VmProfile:
@@ -32,16 +65,55 @@ def main() -> None:
     inp = UiInput()
     framebuffer = UiFramebuffer()
     manager = VmManager()
+    # The UI process deliberately does not import tigrfs_linux just to probe
+    # /dev/kvm; the control/MCP companion owns that host probe. This keeps the
+    # graphical feature build free of the clock_gettime FFI collision between
+    # tigrfs_linux and tigr_net.
     host = HostCapabilities("linux", "x86_64", False, False, False, False,
-                            has_kvm_linux(), False, False)
+                            False, False, False)
     selected: int = -1
     next_vm: int = 1
     notice: str = "Ready"
     clock_ms: int = 0
+    ui_debug = UiInspector(8766, "daomaivm-ui")
 
     while window.poll(inp, 16):
         clock_ms += 16
         inp.time_ms = clock_ms
+        ui_action = ui_debug.take_action()
+        if ui_action == "manager":
+            selected = -1
+        elif ui_action == "new_vm":
+            profile = make_profile(next_vm)
+            manager.register(profile, host, "linux", "iso", False, True)
+            selected = len(manager.records) - 1
+            next_vm += 1
+            notice = "Created " + profile.name + " through MCP"
+        elif ui_action.find("select_vm:") == 0:
+            requested_id = ui_action[10:len(ui_action)]
+            index = 0
+            while index < len(manager.records):
+                if manager.records[index].profile.id == requested_id:
+                    selected = index
+                index += 1
+        elif ui_action.find("start_vm:") == 0 or ui_action.find("stop_vm:") == 0:
+            is_start = ui_action.find("start_vm:") == 0
+            prefix = "start_vm:" if is_start else "stop_vm:"
+            requested_id = ui_action[len(prefix):len(ui_action)]
+            index = 0
+            while index < len(manager.records):
+                record = manager.records[index]
+                if record.profile.id == requested_id:
+                    selected = index
+                    if is_start and record.session.state == "stopped":
+                        manager.start_requested(requested_id)
+                        manager.process_started(requested_id)
+                        notice = "Started through MCP"
+                    elif (not is_start and
+                          record.session.state == "running"):
+                        manager.process_stopped(requested_id)
+                        notice = "Stopped through MCP"
+                index += 1
         ui.begin_frame(inp)
         ui.begin_column()
         ui.label("DaoMaiVM  /  Linux Workspace")
@@ -58,7 +130,7 @@ def main() -> None:
 
         if selected < 0:
             ui.label("VM Manager")
-            ui.label("Host: linux x86_64  /  KVM: " + ("available" if host.has_kvm else "unavailable"))
+            ui.label("Host: linux x86_64  /  KVM: probe via control companion")
             ui.label("NAT is the default; SSH forwarding is prepared per profile.")
             if ui.button("New Linux VM"):
                 profile = make_profile(next_vm)
@@ -89,7 +161,9 @@ def main() -> None:
         ui.end_column()
         ui.end_frame()
         window.render_and_present(framebuffer, ui.draw)
+        ui_debug.poll(ui, framebuffer)
         inp.frame_done()
+    ui_debug.close()
     window.close()
 
 

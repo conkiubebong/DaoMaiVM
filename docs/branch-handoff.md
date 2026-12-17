@@ -2,13 +2,14 @@
 
 ## Active wave
 
-- Branch: `codex/daomaivm-web-deps`
-- Project owner: DaoMaiVM Web/MCP dependency lock and verification ledger
-- Base: `origin/main` at `b9c2d35`
-- Scope: pin the optional Web/MCP dependency set and refresh the module ledger;
-  no runtime behavior change.
-- Required gates: the four DaoMaiUI module fixtures, `run_full_verification.ps1
-  -SkipLive` with the released compiler, and a scoped diff review.
+- Branch: `codex/linux-ui-mcp`
+- Project owner: DaoMaiVM Linux Manager inspector integration
+- Base: `origin/main` at `c68f595`
+- Scope: consume DaoMaiUI's bounded debug action queue from the Linux native
+  Manager shell; preserve typed VM lifecycle and loopback-only MCP behavior.
+- Required gates: Linux release build with `--features ui-debug` against the
+  DaoMaiUI source backend, no-display exit, DaoMaiUI debug-server action fixture,
+  and a scoped diff review.
 
 Before a scoped commit, run the affected Tigr/MCP gates, inspect the staged file
 list, and keep this mapping with the handoff. At wave end, audit branch and
