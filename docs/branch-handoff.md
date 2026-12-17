@@ -2,13 +2,13 @@
 
 ## Active wave
 
-- Branch: `codex/release-0.1.9`
-- Project owner: DaoMaiVM Android ADB lifecycle reliability release
-- Base: `origin/main` at `f17176e`
-- Scope: accept decorated/single-line adb device tables while retaining exact
-  serial/state matching in the managed Android API 35 boot smoke.
-- Required gates: managed Android boot smoke (`sys.boot_completed=1`), Tigr
-  compatibility tests, staged-file review, then merge and tag.
+- Branch: `codex/release-0.1.10`
+- Project owner: DaoMaiVM Android AVD MCP lifecycle
+- Base: `origin/main` at `5758535`
+- Scope: route `machine=android-avd` through typed emulator argv/env, wait for
+  `sys.boot_completed=1`, and stop/reap it through `WindowsMcpRuntime`.
+- Required gates: AVD MCP integration smoke, `test_android_avd_plan.tg`, full
+  Tigr compatibility tests, and staged-file/main review.
 
 Before a scoped commit, run the affected Tigr/MCP gates, inspect the staged file
 list, and keep this mapping with the handoff. At wave end, audit branch and

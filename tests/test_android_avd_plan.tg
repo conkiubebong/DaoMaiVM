@@ -1,0 +1,16 @@
+from control.android_avd_windows import build_android_avd_plan
+
+plan = build_android_avd_plan("F:\\Android_Build\\emulator\\emulator.exe",
+                              "tigr-x86-64-api35", "F:\\Android_Build\\avd", 5560)
+assert plan.args[0] == "-avd"
+assert plan.args[1] == "tigr-x86-64-api35"
+assert plan.args[2] == "-port"
+assert plan.args[3] == "5560"
+assert plan.environment_name == "ANDROID_AVD_HOME"
+assert plan.environment_value == "F:\\Android_Build\\avd"
+try:
+    build_android_avd_plan("emulator.exe", "", "", 5560)
+    raise ValueError("empty AVD name was accepted")
+except ValueError:
+    pass
+print("test_android_avd_plan: ok")

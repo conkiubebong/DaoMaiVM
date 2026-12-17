@@ -50,6 +50,8 @@ class WindowsProcessSession:
         self.err_cursor = 0
         command: ProcCommand = ProcCommand(plan.executable)
         command.add_args(plan.args)
+        if plan.environment_name != "":
+            command.env_set(plan.environment_name, plan.environment_value)
         command.limit_output(max_output)
         command.timeout(-1)
         self.child = proc_spawn(command)

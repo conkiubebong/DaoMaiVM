@@ -1,0 +1,24 @@
+"""Typed Windows Android AVD launch plan."""
+
+from control.ports import validate_port
+from control.profile import VmLaunchPlan
+
+
+def _required(value: str, field: str) -> str:
+    if value == "" or "\0" in value:
+        raise ValueError(field + " must not be empty")
+    return value
+
+
+def build_android_avd_plan(executable: str, avd_name: str, avd_home: str,
+                           port: int) -> VmLaunchPlan:
+    _required(executable, "emulator executable")
+    _required(avd_name, "AVD name")
+    validate_port(port)
+    if avd_home != "" and "\0" in avd_home:
+        raise ValueError("AVD home contains a NUL byte")
+    args: list[str] = ["-avd", avd_name, "-port", str(port),
+                       "-no-window", "-no-audio", "-no-boot-anim",
+                       "-gpu", "swiftshader_indirect", "-no-snapshot",
+                       "-wipe-data"]
+    return VmLaunchPlan(executable, args, "ANDROID_AVD_HOME", avd_home)

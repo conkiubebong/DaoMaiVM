@@ -157,6 +157,16 @@ powershell -ExecutionPolicy Bypass -File tests\run_android_generic_boot_smoke.ps
 It verifies `sys.boot_completed`, records ABI/version through ADB, runs the
 Tigr assertion, and reaps both the launcher and its headless child process.
 
+For MCP lifecycle control, an Android profile with machine `android-avd` uses
+the typed emulator plan. Set `DAOMAIVM_ANDROID_EMULATOR`, `DAOMAIVM_ADB`,
+`DAOMAIVM_ANDROID_AVD_HOME`, `DAOMAIVM_ANDROID_AVD` and
+`DAOMAIVM_ANDROID_EMULATOR_PORT`; `vm_start` waits for boot completion and
+`vm_stop` reaps the process tree:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tests\run_android_avd_mcp_smoke.ps1
+```
+
 The bridge also exposes typed `vm_forward_add` and `vm_forward_remove`
 operations for stopped VMs. Forwards are loopback-only, protocol/port
 validated, checked for host-port collisions across the workspace and persisted

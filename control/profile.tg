@@ -112,10 +112,16 @@ class VmProfile:
 class VmLaunchPlan:
     executable: str
     args: list[str]
+    environment_name: str
+    environment_value: str
 
-    def __init__(self, executable: str, args: list[str]) -> None:
+    def __init__(self, executable: str, args: list[str],
+                 environment_name: str = "",
+                 environment_value: str = "") -> None:
         self.executable = executable
         self.args = args
+        self.environment_name = environment_name
+        self.environment_value = environment_value
 
 
 def _check_text(value: str, field: str) -> None:

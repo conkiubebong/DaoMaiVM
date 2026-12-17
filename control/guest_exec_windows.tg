@@ -8,7 +8,9 @@ from proc_windows import proc_run
 def run_guest_console(plan: ConsolePlan, timeout_ms: int = 10000,
                       max_output: int = 65536) -> ProcResult:
     """Run only the platform guest clients, never a shell or arbitrary program."""
-    if plan.executable not in ["ssh", "adb"]:
+    adb_path: bool = plan.executable == "adb" or plan.executable.lower().endswith("\\adb.exe") or plan.executable.lower().endswith("/adb.exe")
+    ssh_path: bool = plan.executable == "ssh" or plan.executable.lower().endswith("\\ssh.exe") or plan.executable.lower().endswith("/ssh.exe")
+    if not adb_path and not ssh_path:
         raise ValueError("guest console executable is not allowed")
     if timeout_ms < 100 or timeout_ms > 120000:
         raise ValueError("guest console timeout is out of range")
