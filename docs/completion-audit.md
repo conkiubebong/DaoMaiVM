@@ -6,7 +6,7 @@ gates.
 
 | Requirement | Current evidence | State |
 |---|---|---|
-| Manager opens first, VM tabs and right-click actions | `desktop/app_windows.tg`, UI source gate, DaoMaiUI MCP smoke | PASS on Windows |
+| Manager opens first, VM tabs and right-click actions | `desktop/app_windows.tg`, `desktop/app_linux.tg`, UI source gate, DaoMaiUI MCP smoke and Linux Xvfb UI smoke | PASS on Windows and Linux X11/Xvfb |
 | MCP can read/control UI | DaoMai 0.2.31 `mcp --json`; authenticated `ui_snapshot`, bounded `ui.screenshot`, `ui_events`, `ui_pick`, semantic actions; runtime smoke | PASS on Windows debug build |
 | Tests use Tigr/`daomai run` | `run_tests.ps1`, all `tests/test_*.tg` | PASS |
 | Memory/churn regression | `run_memory_audit.ps1` with DaoMai 0.2.31: `single_live=5`, `churn_live=0`, `wide_shape_live=0`, `mmio_fixed_live=0`; compiler `check_mem.ps1`: 54/54 | PASS |
@@ -16,7 +16,7 @@ gates.
 | Windows accelerated lifecycle | WHPX/native process/control smoke | PASS on this host |
 | Cloud Hypervisor specialized backend | Source-built Linux binary plus version/API/kernel probe | PASS source/API; live start requires KVM |
 | Fast launch preflight | `run_daomaivm.ps1 -Doctor` checks compiler, manifest, overlay and paths | PASS |
-| Linux lifecycle | WSL process/QMP/MCP smoke | PASS software path; KVM host-gated |
+| Linux lifecycle | WSL process/QMP/MCP smoke and Linux Xvfb Manager lifecycle actions | PASS software path and desktop shell; KVM host-gated |
 | macOS target | ARM64/x64 companion builds, signed helper CI, native restore/start/stop bridge and protocol smoke | Source/contract PASS; actual IPSW install/boot and native DaoMaiUI window remain Apple-host gated |
 | Compiler closure ownership | DaoMai 0.2.31 official ownership fixtures pass 54/54; no new leak in the DaoMaiVM audit | PASS for current scope; future upstream callback extensions remain separate |
 

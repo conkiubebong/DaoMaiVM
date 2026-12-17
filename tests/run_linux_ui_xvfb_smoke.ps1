@@ -59,6 +59,14 @@ curl --silent --show-error -X POST -H 'Host: 127.0.0.1:8766' -H 'Authorization: 
 sleep 1
 network=$(curl --silent --show-error -H 'Host: 127.0.0.1:8766' -H 'Authorization: Bearer daomaivm-ui' http://127.0.0.1:8766/snapshot)
 echo "$network" | grep -q 'Network: none'
+curl --silent --show-error -X POST -H 'Host: 127.0.0.1:8766' -H 'Authorization: Bearer daomaivm-ui' -H 'Content-Type: text/plain' --data 'start_vm:linux-1' http://127.0.0.1:8766/action | grep -q 'accepted'
+sleep 1
+running=$(curl --silent --show-error -H 'Host: 127.0.0.1:8766' -H 'Authorization: Bearer daomaivm-ui' http://127.0.0.1:8766/snapshot)
+echo "$running" | grep -q 'State: running\|State: starting'
+curl --silent --show-error -X POST -H 'Host: 127.0.0.1:8766' -H 'Authorization: Bearer daomaivm-ui' -H 'Content-Type: text/plain' --data 'stop_vm:linux-1' http://127.0.0.1:8766/action | grep -q 'accepted'
+sleep 1
+stopped=$(curl --silent --show-error -H 'Host: 127.0.0.1:8766' -H 'Authorization: Bearer daomaivm-ui' http://127.0.0.1:8766/snapshot)
+echo "$stopped" | grep -q 'State: stopped\|State: error'
 DISPLAY=:114 xdotool mousemove --sync 125 60 click 3
 sleep 1
 context=$(curl --silent --show-error -H 'Host: 127.0.0.1:8766' -H 'Authorization: Bearer daomaivm-ui' http://127.0.0.1:8766/snapshot)

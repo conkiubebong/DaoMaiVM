@@ -2,9 +2,8 @@
 
 This is the first cross-platform workspace slice: the Manager is the first
 tab, VM profiles become additional tabs, and lifecycle changes go through the
-same typed VmManager used by the Windows shell and MCP bridge.  Backend launch
-is intentionally not hidden behind the UI; the shell reports the resolved
-capability and keeps the profile stopped until a real process adapter is wired.
+same typed VmManager used by the Windows shell and MCP bridge. Backend launch
+uses the same bounded Linux process/runtime adapter as the MCP companion.
 """
 
 from daomaiui.core.context import Ui
@@ -16,8 +15,9 @@ from daomaiui.debug.server import UiDebugServer
 #endif
 from control.backend import HostCapabilities
 from control.manager import VmManager
+from control.discovery_linux import find_compatibility_backend_linux, linux_interface_names
+from control.mcp_linux_runtime import LinuxMcpRuntime
 from control.profile import PortForward, VmProfile
-from tigr_net import interfaces
 
 
 #if feature("ui-debug")
@@ -72,9 +72,11 @@ def main() -> None:
     # /dev/kvm; the control/MCP companion owns that host probe. This keeps the
     # graphical feature build free of the clock_gettime FFI collision between
     # tigrfs_linux and tigr_net.
-    host = HostCapabilities("linux", "x86_64", False, False, True, False,
+    compatibility_path = find_compatibility_backend_linux("x86_64")
+    host = HostCapabilities("linux", "x86_64", False, False,
+                            compatibility_path != "", False,
                             False, False, False)
-    lan_interfaces = interfaces()
+    lan_interfaces = linux_interface_names()
     selected_network: str = "nat"
     selected_interface: str = ""
     selected: int = -1
@@ -82,6 +84,23 @@ def main() -> None:
     notice: str = "Ready"
     clock_ms: int = 0
     ui_debug = UiInspector(8766, "daomaivm-ui")
+    runtimes: list[LinuxMcpRuntime] = []
+
+    def add_runtime(vm_id: str) -> None:
+        runtimes.append(LinuxMcpRuntime(manager, vm_id, compatibility_path,
+                                        "work/workspace.json"))
+
+    def runtime_for(vm_id: str) -> LinuxMcpRuntime:
+        for runtime in runtimes:
+            if runtime.vm_id == vm_id: return runtime
+        add_runtime(vm_id)
+        return runtimes[len(runtimes) - 1]
+
+    def start_vm(vm_id: str) -> str:
+        return runtime_for(vm_id).start()
+
+    def stop_vm(vm_id: str) -> str:
+        return runtime_for(vm_id).stop()
 
     while window.poll(inp, 16):
         clock_ms += 16
@@ -92,6 +111,7 @@ def main() -> None:
         elif ui_action == "new_vm":
             profile = make_profile(next_vm, selected_network, selected_interface)
             manager.register(profile, host, "linux", "iso", False, True)
+            add_runtime(profile.id)
             selected = len(manager.records) - 1
             next_vm += 1
             notice = "Created " + profile.name + " through MCP"
@@ -112,13 +132,10 @@ def main() -> None:
                 if record.profile.id == requested_id:
                     selected = index
                     if is_start and record.session.state == "stopped":
-                        manager.start_requested(requested_id)
-                        manager.process_started(requested_id)
-                        notice = "Started through MCP"
+                        notice = start_vm(requested_id)
                     elif (not is_start and
                           record.session.state == "running"):
-                        manager.process_stopped(requested_id)
-                        notice = "Stopped through MCP"
+                        notice = stop_vm(requested_id)
                 index += 1
         elif ui_action.find("network_vm:") == 0:
             network_parts = ui_action.split(":")
@@ -142,8 +159,8 @@ def main() -> None:
                             interface_index = 0
                             while interface_index < len(lan_interfaces):
                                 lan_item = lan_interfaces[interface_index]
-                                if (not lan_item.is_loopback() and
-                                        lan_item.name == requested_interface):
+                                if (lan_item != "lo" and
+                                        lan_item == requested_interface):
                                     valid_interface = True
                                 interface_index += 1
                             if requested_mode == "lan" and not valid_interface:
@@ -169,14 +186,11 @@ def main() -> None:
                 if ui.menu_item("Open tab"):
                     selected = index
                 if ui.menu_item_enabled("Start", record.session.state == "stopped"):
-                    manager.start_requested(record.profile.id)
-                    manager.process_started(record.profile.id)
+                    notice = start_vm(record.profile.id)
                     selected = index
-                    notice = "Started " + record.profile.name + " from context menu"
                 if ui.menu_item_enabled("Stop", record.session.state == "running"):
-                    manager.process_stopped(record.profile.id)
+                    notice = stop_vm(record.profile.id)
                     selected = index
-                    notice = "Stopped " + record.profile.name + " from context menu"
                 ui.menu_separator()
                 if ui.menu_item_enabled("Use NAT localhost networking", record.session.state == "stopped"):
                     record.profile.network_mode = "nat"
@@ -189,12 +203,12 @@ def main() -> None:
                 interface_index = 0
                 while interface_index < len(lan_interfaces):
                     lan_item = lan_interfaces[interface_index]
-                    if (not lan_item.is_loopback() and
-                            ui.menu_item_enabled("Use LAN " + lan_item.name,
+                    if (lan_item != "lo" and
+                            ui.menu_item_enabled("Use LAN " + lan_item,
                                                  record.session.state == "stopped")):
                         record.profile.network_mode = "lan"
-                        record.profile.network_interface = lan_item.name
-                        notice = "LAN interface set: " + lan_item.name
+                        record.profile.network_interface = lan_item
+                        notice = "LAN interface set: " + lan_item
                     interface_index += 1
                 ui.menu_separator()
                 if ui.menu_item("Back to Manager"):
@@ -210,6 +224,7 @@ def main() -> None:
             if ui.button("New Linux VM"):
                 profile = make_profile(next_vm, selected_network, selected_interface)
                 manager.register(profile, host, "linux", "iso", False, True)
+                add_runtime(profile.id)
                 selected = len(manager.records) - 1
                 next_vm += 1
                 notice = "Created " + profile.name
@@ -223,9 +238,9 @@ def main() -> None:
             interface_index: int = 0
             while interface_index < len(lan_interfaces):
                 lan_item = lan_interfaces[interface_index]
-                if not lan_item.is_loopback() and ui.button("LAN " + lan_item.name):
+                if lan_item != "lo" and ui.button("LAN " + lan_item):
                     selected_network = "lan"
-                    selected_interface = lan_item.name
+                    selected_interface = lan_item
                 interface_index += 1
             if selected_network == "lan":
                 ui.label("Selected LAN: " + selected_interface)
@@ -241,12 +256,9 @@ def main() -> None:
                      "  SSH: 127.0.0.1:" + str(record.profile.forwards[0].host_port))
             ui.begin_row()
             if ui.button("Start") and record.session.state == "stopped":
-                manager.start_requested(record.profile.id)
-                manager.process_started(record.profile.id)
-                notice = "Started lifecycle for " + record.profile.name
+                notice = start_vm(record.profile.id)
             if ui.button("Stop") and record.session.state == "running":
-                manager.process_stopped(record.profile.id)
-                notice = "Stopped " + record.profile.name
+                notice = stop_vm(record.profile.id)
             if ui.button("Back to Manager"):
                 selected = -1
             ui.end_row()
@@ -256,6 +268,8 @@ def main() -> None:
         window.render_and_present(framebuffer, ui.draw)
         ui_debug.poll(ui, framebuffer)
         inp.frame_done()
+    for runtime in runtimes:
+        runtime.stop_all()
     ui_debug.close()
     window.close()
 
