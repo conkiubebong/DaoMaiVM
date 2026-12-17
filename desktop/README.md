@@ -28,6 +28,9 @@ startup:
   loading the image into memory and automatically looks beside it for
   `boot.img` or `boot.img.lz4`; when none is present, the profile is still
   imported but the UI explicitly reports that a kernel/boot image is required;
+* `tests\run_external_android_system_smoke.ps1` verifies that an external AOSP
+  `system.img` remains shared/read-only in the launch plan while each VM keeps
+  a separate private data path;
 * sparse Android conversion runs in a bounded worker process with an explicit
   import status and cancel action; a cancelled/failed output is removed;
 * right-clicking a VM exposes open/start/stop/pause/resume/reset, SSH/ADB

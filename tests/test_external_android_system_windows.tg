@@ -1,0 +1,31 @@
+"""Read-only preflight for an externally stored Android system image."""
+
+import sys
+from control.android_system_windows import android_system_boot_ready, classify_android_system_image
+from control.profile import PortForward, VmProfile, build_vm_launch_plan
+from tigrfs_windows import exists, file_size
+
+path = sys.argv[1] if len(sys.argv) > 1 else ""
+if path == "" or not exists(path):
+    print("test_external_android_system_windows: skipped (image unavailable)")
+else:
+    kind = classify_android_system_image(path)
+    assert kind == "raw-ext4" or kind == "sparse" or kind == "raw"
+    assert file_size(path) > 1024 * 1024
+    assert not android_system_boot_ready(kind, "")
+    profile = VmProfile("aosp-external", "AOSP external", "arm64-v8", "virt",
+                        2048, 2, "", "", "raw", "kernel.img", "nat", "",
+                        "", [PortForward("tcp", "127.0.0.1", 22080, 22)],
+                        "android", "", path, "data/aosp-arm64.img", 4096, "raw")
+    plan = build_vm_launch_plan(profile, "backend", "tcg")
+    system_drive = False
+    data_drive = False
+    for argument in plan.args:
+        if argument.find(path) >= 0 and argument.find("readonly=on") >= 0:
+            system_drive = True
+        if argument.find("data/aosp-arm64.img") >= 0:
+            data_drive = True
+    assert system_drive
+    assert data_drive
+    print("test_external_android_system_windows: kind=" + kind +
+          " bytes=" + str(file_size(path)) + " shared_system=1 private_data=1")
