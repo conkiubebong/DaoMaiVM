@@ -2,13 +2,13 @@
 
 ## Active wave
 
-- Branch: `codex/release-0.1.6`
-- Project owner: DaoMaiVM Linux Manager network selection release
-- Base: `origin/main` at `e84e8af`
-- Scope: release the Linux Manager `tigr_net.interfaces()` integration with
-  NAT/none/LAN selection for new VMs and stopped-VM context-menu changes.
-- Required gates: Linux UI Xvfb smoke with context-menu network assertion,
-  Linux MCP compile, staged-file review, then merge and tag.
+- Branch: `codex/release-0.1.7`
+- Project owner: DaoMaiVM Linux UI semantic network control release
+- Base: `origin/main` at `c5b2468`
+- Scope: release validated `network_vm` actions from the authenticated UI MCP
+  inspector and verify the network mutation in the rendered snapshot.
+- Required gates: Linux UI Xvfb smoke with MCP network assertion, Linux MCP
+  compile, staged-file review, then merge and tag.
 
 Before a scoped commit, run the affected Tigr/MCP gates, inspect the staged file
 list, and keep this mapping with the handoff. At wave end, audit branch and
