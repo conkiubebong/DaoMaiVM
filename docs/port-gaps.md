@@ -36,8 +36,10 @@ smoke test.
   SSH console preparation.
 - DaoMaiUI main additionally contains the merged Linux X11 window/render/key
   adapter and bounded debug action queue. DaoMaiVM's Linux shell compiles
-  against that source tree with and without `ui-debug` and exits cleanly when
-  `DISPLAY` is absent; it is not yet claimed as a packaged v0.3.23 runtime.
+  against that source tree with and without `ui-debug`, exits cleanly when
+  `DISPLAY` is absent, and passes an Xvfb health/action/snapshot smoke when the
+  `linux` tigr_net overlay is selected; it is not yet claimed as a packaged
+  v0.3.23 runtime.
 - The standalone DaoMaiUI fixtures pass after installing the pinned optional
   dependency roots: `test_native_accessibility.tg`, `test_web_bridge.tg`,
   `test_web_server.tg`, and `test_shared_view.tg`. This verifies the module
