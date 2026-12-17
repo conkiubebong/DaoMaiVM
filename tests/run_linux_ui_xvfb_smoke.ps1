@@ -47,5 +47,8 @@ wait "$runner" 2>/dev/null || true
 echo 'linux_ui_xvfb_smoke: PASS'
 '@
 $script = $script.Replace("__APP__", $appLinux).Replace("__UI_ROOT__", $uiRootLinux)
+# Git checkout on Windows may give this PowerShell file CRLF; bash in WSL
+# requires LF for the generated script.
+$script = $script.Replace("`r`n", "`n")
 $script | wsl.exe -d Debian -- bash -lc 'bash -s'
 if ($LASTEXITCODE -ne 0) { throw "Linux Xvfb UI smoke failed." }
