@@ -1,0 +1,21 @@
+from control.backend import HostCapabilities
+from control.manager import VmManager
+from control.mcp_windows_runtime import WindowsMcpRuntime
+from control.profile import PortForward, VmProfile
+
+manager = VmManager()
+profile = VmProfile("android-avd-smoke", "Android AVD smoke", "x86_64",
+                    "android-avd", 2048, 2, "", "", "raw", "", "nat", "", "",
+                    [PortForward("tcp", "127.0.0.1", 22560, 22)], "android")
+manager.register(profile, HostCapabilities("windows", "x86_64", False, False,
+                     True, False, False, True, False), "android", "iso", False)
+runtime = WindowsMcpRuntime(manager, "android-avd-smoke")
+started = runtime.start()
+if started != "started":
+    raise ValueError("Android AVD MCP start failed: " + started)
+if manager.get("android-avd-smoke").session.state != "running":
+    raise ValueError("Android AVD MCP start did not reach running state")
+stopped = runtime.stop()
+if stopped != "stopped":
+    raise ValueError("Android AVD MCP stop failed: " + stopped)
+print("android_avd_mcp_integration: booted_and_reaped")

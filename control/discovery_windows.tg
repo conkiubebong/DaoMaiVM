@@ -127,6 +127,42 @@ def find_image_tool() -> str:
     return look.path if look.status == LOOK_OK else ""
 
 
+def find_android_emulator() -> str:
+    """Find the optional Android emulator without changing the parent PATH."""
+    override: str = proc_getenv("DAOMAIVM_ANDROID_EMULATOR")
+    if override != "" and exists(override):
+        return override
+    look: ProcLook = proc_find_program("emulator", proc_getenv("PATH"), False)
+    return look.path if look.status == LOOK_OK else ""
+
+
+def find_android_adb() -> str:
+    override: str = proc_getenv("DAOMAIVM_ADB")
+    if override != "" and exists(override):
+        return override
+    look: ProcLook = proc_find_program("adb", proc_getenv("PATH"), False)
+    return look.path if look.status == LOOK_OK else ""
+
+
+def android_avd_name() -> str:
+    value: str = proc_getenv("DAOMAIVM_ANDROID_AVD")
+    return value if value != "" else "tigr-x86-64-api35"
+
+
+def android_avd_home() -> str:
+    return proc_getenv("DAOMAIVM_ANDROID_AVD_HOME")
+
+
+def android_avd_port() -> int:
+    value: str = proc_getenv("DAOMAIVM_ANDROID_EMULATOR_PORT")
+    if value == "": return 5560
+    try:
+        port: int = int(value)
+        return port
+    except Exception:
+        return 0
+
+
 def has_whpx() -> bool:
     """Probe that the Windows hypervisor platform is present and enabled."""
     module: int = int(LoadLibraryW("WinHvPlatform.dll".encode_utf16z()))

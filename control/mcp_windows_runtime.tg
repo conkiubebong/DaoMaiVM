@@ -1,6 +1,8 @@
 """Windows lifecycle runtime owned by the MCP companion process."""
 
 from control.discovery_windows import find_compatibility_backend, find_image_tool, find_native_microvm, find_native_microvm_alt
+from control.discovery_windows import find_android_emulator, find_android_adb, android_avd_name, android_avd_home, android_avd_port
+from control.android_avd_windows import build_android_avd_plan
 from control.manager import VmManager
 from control.process_windows import WindowsProcessSession
 from control.qmp_transport import qmp_action
@@ -9,6 +11,8 @@ from control.native_microvm_control import build_native_stop_plan
 from control.cloud_hypervisor_api import build_cloud_hypervisor_request
 from control.cloud_hypervisor_http import CloudHypervisorTransport
 from control.profile import PortForward, validate_profile
+from control.console import build_adb_plan
+from control.guest_exec_windows import run_guest_console
 from control.ports import first_free_port, validate_port
 from control.storage import VmStorageSpec, clone_data_disk, clone_vm_profile, create_data_disk, resize_data_disk
 from control.storage_windows import create_cow_overlay, resize_cow_overlay, validate_mcp_clone_target_windows
@@ -81,7 +85,20 @@ class WindowsMcpRuntime:
         except ValueError as error:
             return "error: " + str(error)
         backend: str = record.resolution.backend
-        if backend == "native-microvm":
+        is_android_avd: bool = record.profile.guest == "android" and record.profile.machine == "android-avd"
+        if is_android_avd:
+            executable = find_android_emulator()
+            if executable == "":
+                return "error: Android emulator executable was not found"
+            adb_executable = find_android_adb()
+            if adb_executable == "":
+                return "error: adb executable was not found"
+            avd_port = android_avd_port()
+            if avd_port == 0:
+                return "error: Android emulator port is invalid"
+            plan = build_android_avd_plan(executable, android_avd_name(),
+                                          android_avd_home(), avd_port)
+        elif backend == "native-microvm":
             executable = find_native_microvm()
         elif backend == "native-microvm-alt":
             executable = find_native_microvm_alt()
@@ -91,15 +108,34 @@ class WindowsMcpRuntime:
             return "error: no compatible backend executable was found"
         process = self._process_for(requested_vm_id)
         self.manager.start_requested(requested_vm_id)
-        plan = build_resolved_launch_plan(record.profile, backend, executable,
-                                          record.resolution.acceleration,
-                                          record.profile.qmp_path)
+        if not is_android_avd:
+            plan = build_resolved_launch_plan(record.profile, backend, executable,
+                                              record.resolution.acceleration,
+                                              record.profile.qmp_path)
         event = process.start_plan(plan, 1048576)
         if event.kind == "error":
             self.manager.process_failed(requested_vm_id, event.error)
             return "error: " + event.error
         self.manager.process_started(requested_vm_id)
-        ready: bool = record.profile.qmp_path == ""
+        ready: bool = record.profile.qmp_path == "" and not is_android_avd
+        if is_android_avd:
+            serial = "emulator-" + str(android_avd_port())
+            attempt = 0
+            while attempt < 120:
+                adb_plan = build_adb_plan(serial, ["getprop", "sys.boot_completed"])
+                adb_plan.executable = adb_executable
+                adb = run_guest_console(adb_plan, 1500, 4096)
+                if adb.success() and adb.out_text().find("1") >= 0:
+                    ready = True
+                    break
+                event = process.pump(2000)
+                if event.kind == "stopped" or event.kind == "error": break
+                attempt += 1
+            if not ready:
+                process.stop()
+                self.manager.process_failed(requested_vm_id,
+                                            "Android emulator did not reach sys.boot_completed")
+                return "error: Android emulator did not reach sys.boot_completed"
         if backend == "native-microvm":
             # Windows native control uses a named pipe, so the Unix-socket
             # existence/QMP probe below cannot be used. Require the process to
