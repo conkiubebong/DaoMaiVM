@@ -164,6 +164,21 @@ def android_avd_home() -> str:
     return proc_getenv("DAOMAIVM_ANDROID_AVD_HOME")
 
 
+def android_avd_registered_for_arch(arch: str) -> bool:
+    """Check an explicitly selected AVD home before spawning the emulator.
+
+    The emulator can fall back to a host-global AVD directory when the
+    environment is empty. In that case leave discovery permissive and let the
+    emulator perform its normal lookup. When DaoMaiVM owns an explicit home,
+    fail before process creation if the per-architecture registration is
+    absent; this keeps missing ARM assets from becoming a leaked child.
+    """
+    home = android_avd_home()
+    if home == "": return True
+    name = android_avd_name_for_arch(arch)
+    return exists(home + "\\" + name + ".ini") or exists(home + "\\" + name + ".avd\\config.ini")
+
+
 def android_avd_wipe_data() -> bool:
     value = proc_getenv("DAOMAIVM_ANDROID_AVD_WIPE_DATA")
     return value == "1" or value.lower() == "true" or value.lower() == "yes"
