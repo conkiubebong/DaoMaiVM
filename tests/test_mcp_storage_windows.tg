@@ -1,0 +1,89 @@
+from control.backend import HostCapabilities
+from control.manager import VmManager
+from control.mcp_windows_runtime import WindowsMcpRuntime
+from control.mcp_windows_protocol import handle_windows_mcp_line
+from control.broker import VmBroker
+from control.discovery_windows import find_image_tool
+from control.workspace_windows import load_workspace
+from control.profile import PortForward, VmProfile
+from tigrfs_windows import exists, file_size, remove_file
+
+data_path = "work\\mcp-storage-data.img"
+if exists(data_path): remove_file(data_path)
+profile = VmProfile("storage-mcp", "Storage MCP", "x86_64", "q35", 256, 1,
+                    "", "", "raw", "", "none", "", "", [], "linux", "",
+                    "work\\mcp-storage-system.img", data_path, 128, "raw")
+manager = VmManager()
+manager.register(profile, HostCapabilities("windows", "x86_64", False, False, True, False, False, False, False),
+                 "linux", "raw", False)
+unrelated = VmProfile("unrelated", "Unrelated", "x86_64", "q35", 256, 1,
+                      "", "", "raw", "", "none", "", "", [])
+manager.register(unrelated, HostCapabilities("windows", "x86_64", False, False, True, False, False, False, False),
+                 "linux", "iso", False)
+workspace_path = "work\\mcp-clone-workspace.json"
+if exists(workspace_path): remove_file(workspace_path)
+if exists(workspace_path + ".bak"): remove_file(workspace_path + ".bak")
+runtime = WindowsMcpRuntime(manager, "storage-mcp", workspace_path)
+unknown_start = handle_windows_mcp_line('{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"vm_start","arguments":{"vm_id":"missing"}}}', VmBroker(manager), runtime)
+assert unknown_start.find("unknown VM id") >= 0
+assert runtime.clone_vm("storage-mcp", "bad-mode", "Bad Mode", "work/bad-mode.img", 128, "sparse").find("mode must be full or cow") >= 0
+assert runtime.clone_vm("storage-mcp", "bad-path", "Bad Path", "work\\outside\\bad-path.img", 128).find("source data directory") >= 0
+assert runtime.create_data() == "data disk created"
+assert file_size(data_path) == 128 * 1024 * 1024
+assert runtime.create_data().find("already exists") >= 0
+unsafe_clone_path = "work\\unsafe-id.img"
+if exists(unsafe_clone_path): remove_file(unsafe_clone_path)
+assert runtime.clone_vm("storage-mcp", "..\\unsafe", "Unsafe ID", unsafe_clone_path, 128).find("unsafe filename") >= 0
+assert not exists(unsafe_clone_path)
+assert runtime.resize_data_for("storage-mcp", 256) == "data disk resized:256MB"
+assert file_size(data_path) == 256 * 1024 * 1024
+resize_response = handle_windows_mcp_line('{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"vm_data_resize","arguments":{"vm_id":"storage-mcp","data_size_mb":128}}}', VmBroker(manager), runtime)
+assert resize_response.find("can only grow") >= 0
+assert file_size(data_path) == 256 * 1024 * 1024
+clone_path = "work\\mcp-storage-clone.img"
+if exists(clone_path): remove_file(clone_path)
+assert runtime.clone_vm("storage-mcp", "storage-clone", "Storage Clone", clone_path, 256) == "cloned:storage-clone"
+assert file_size(clone_path) == 256 * 1024 * 1024
+assert len(manager.records) == 3
+assert len(load_workspace(workspace_path)) == 3
+protocol_clone_path = "work/mcp-storage-protocol-clone.img"
+if exists(protocol_clone_path): remove_file(protocol_clone_path)
+response = handle_windows_mcp_line('{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"vm_clone","arguments":{"source_vm_id":"storage-mcp","new_id":"storage-protocol-clone","new_name":"Protocol Clone","data_path":"' + protocol_clone_path + '","data_size_mb":256}}}', VmBroker(manager), runtime)
+assert response.find("cloned:storage-protocol-clone") >= 0
+assert file_size(protocol_clone_path) == 256 * 1024 * 1024
+assert len(manager.records) == 4
+forward_add = handle_windows_mcp_line('{"jsonrpc":"2.0","id":90,"method":"tools/call","params":{"name":"vm_forward_add","arguments":{"vm_id":"storage-mcp","protocol":"tcp","host_address":"127.0.0.1","host_port":22999,"guest_port":22}}}', VmBroker(manager), runtime)
+assert forward_add.find("forward added:tcp:22999->22") >= 0
+assert len(manager.get("storage-mcp").profile.forwards) == 1
+forward_collision = handle_windows_mcp_line('{"jsonrpc":"2.0","id":91,"method":"tools/call","params":{"name":"vm_forward_add","arguments":{"vm_id":"storage-mcp","protocol":"tcp","host_address":"127.0.0.1","host_port":22999,"guest_port":2222}}}', VmBroker(manager), runtime)
+assert forward_collision.find("already assigned") >= 0
+forward_bad_host = handle_windows_mcp_line('{"jsonrpc":"2.0","id":92,"method":"tools/call","params":{"name":"vm_forward_add","arguments":{"vm_id":"storage-mcp","protocol":"tcp","host_address":"0.0.0.0","host_port":23000,"guest_port":22}}}', VmBroker(manager), runtime)
+assert forward_bad_host.find("loopback") >= 0
+forward_remove = handle_windows_mcp_line('{"jsonrpc":"2.0","id":93,"method":"tools/call","params":{"name":"vm_forward_remove","arguments":{"vm_id":"storage-mcp","index":0}}}', VmBroker(manager), runtime)
+assert forward_remove.find("forward removed:0") >= 0
+assert len(manager.get("storage-mcp").profile.forwards) == 0
+missing_network = handle_windows_mcp_line('{"jsonrpc":"2.0","id":81,"method":"tools/call","params":{"name":"vm_network_set","arguments":{"vm_id":"storage-mcp","mode":"lan","interface":"definitely-missing-interface"}}}', VmBroker(manager), runtime)
+assert missing_network.find("LAN interface was not found") >= 0
+assert manager.get("storage-mcp").profile.network_mode == "none"
+network_response = handle_windows_mcp_line('{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"vm_network_set","arguments":{"vm_id":"storage-mcp","mode":"lan","interface":"Ethernet"}}}', VmBroker(manager), runtime)
+assert network_response.find("network set:lan") >= 0
+assert manager.get("storage-mcp").profile.network_interface == "Ethernet"
+
+# Exercise the complete runtime path for COW resize when the optional image
+# utility is available; the lower-level adapter has its own independent gate.
+image_tool = find_image_tool()
+if image_tool != "":
+    cow_path = "work\\mcp-storage-cow.qcow2"
+    if exists(cow_path): remove_file(cow_path)
+    assert runtime.clone_vm("storage-mcp", "storage-cow", "Storage COW", cow_path, 256, "cow") == "cloned:storage-cow"
+    assert manager.get("storage-cow").profile.data_format == "qcow2"
+    assert runtime.resize_data_for("storage-cow", 256) == "data disk resized:256MB"
+    assert manager.get("storage-cow").profile.data_size_mb == 256
+    assert runtime.resize_data_for("storage-cow", 128).find("can only grow") >= 0
+    remove_file(cow_path)
+remove_file(data_path)
+remove_file(clone_path)
+remove_file(protocol_clone_path)
+remove_file(workspace_path)
+if exists(workspace_path + ".bak"): remove_file(workspace_path + ".bak")
+print("test_mcp_storage_windows: ok")

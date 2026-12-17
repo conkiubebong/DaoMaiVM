@@ -1,0 +1,14 @@
+from control.qmp import QMP_RETURN
+from control.qmp_transport import QmpTransport
+
+
+def main() -> None:
+    transport = QmpTransport("work/alpine-iso.qmp", 3000)
+    messages = transport.request("query-status", 11, 3000)
+    assert len(messages) > 0
+    assert messages[len(messages) - 1].kind == QMP_RETURN
+    transport.close()
+    print("qemu_iso_integration: ok")
+
+
+main()

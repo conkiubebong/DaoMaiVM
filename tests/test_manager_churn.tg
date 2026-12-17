@@ -1,0 +1,16 @@
+from control.backend import HostCapabilities
+from control.manager import VmManager
+from control.profile import VmProfile
+
+host = HostCapabilities("windows", "x86_64", False, False, True, False, False, False, True)
+manager = VmManager()
+iteration: int = 0
+while iteration < 1000:
+    vm_id: str = "churn-" + str(iteration)
+    profile = VmProfile(vm_id, "Churn " + str(iteration), "x86_64", "q35", 128, 1,
+                        "", "", "raw", "", "none", "", "", [])
+    manager.register(profile, host, "linux", "iso", True)
+    manager.unregister(vm_id)
+    assert len(manager.records) == 0
+    iteration += 1
+print("test_manager_churn: ok")

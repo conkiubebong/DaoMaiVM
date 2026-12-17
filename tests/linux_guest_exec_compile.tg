@@ -1,0 +1,10 @@
+from control.guest_exec_linux import run_guest_console_linux
+from control.console import ConsolePlan
+
+bad = False
+try:
+    run_guest_console_linux(ConsolePlan("host", "sh", ["-c", "echo unsafe"]))
+except ValueError:
+    bad = True
+assert bad
+print("linux_guest_exec_compile: ok")

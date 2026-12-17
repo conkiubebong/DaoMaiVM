@@ -1,0 +1,25 @@
+from control.backend import HostCapabilities
+from control.broker import VmBroker
+from control.manager import VmManager
+from control.mcp_protocol import handle_mcp_line
+from control.process_windows import WindowsProcessSession
+from control.profile import VmProfile, build_vm_launch_plan
+
+
+def main() -> None:
+    profile = VmProfile("mcp-live", "MCP live", "x86_64", "q35", 256, 1,
+                        "", "", "raw", "", "none", "work/mcp-live.qmp", "", [])
+    manager = VmManager()
+    host = HostCapabilities("windows", "x86_64", False, False, True, False, False, False, False)
+    manager.register(profile, host, "linux", "iso", False)
+    session = WindowsProcessSession(profile.id)
+    plan = build_vm_launch_plan(profile, "C:/Program Files/qemu/qemu-system-x86_64.exe", "tcg")
+    event = session.start_plan(plan, 1048576)
+    assert event.kind == "running"
+    request = '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"vm_qmp","arguments":{"vm_id":"mcp-live","command":"query-status"}}}'
+    response = handle_mcp_line(request, VmBroker(manager))
+    assert response.find('"isError"') < 0
+    assert response.find('"text":"return"') >= 0
+    session.stop()
+    print("qemu_mcp_integration: ok")
+main()

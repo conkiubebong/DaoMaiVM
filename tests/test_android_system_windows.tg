@@ -1,0 +1,35 @@
+from control.android_system_windows import android_system_boot_ready, classify_android_system_image, find_android_ap_companion, find_android_boot_companion
+from tigrfs_windows import exists, remove_file, write_file
+
+path = "work\\android-system-header-test.img"
+if exists(path): remove_file(path)
+raw: list[int] = []
+i: int = 0
+while i < 1082:
+    raw.append(0)
+    i += 1
+raw[1080] = 0x53
+raw[1081] = 0xEF
+write_file(path, raw)
+assert classify_android_system_image(path) == "raw-ext4"
+raw[0] = 0x3A
+raw[1] = 0xFF
+raw[2] = 0x26
+raw[3] = 0xED
+write_file(path, raw)
+assert classify_android_system_image(path) == "sparse"
+assert not android_system_boot_ready("sparse", "work\\kernel.bin")
+assert not android_system_boot_ready("raw-ext4", "")
+assert android_system_boot_ready("raw-ext4", "work\\kernel.bin")
+boot_path = "work\\boot.img"
+write_file(boot_path, [1, 2, 3, 4])
+assert find_android_boot_companion(path) == boot_path
+remove_file(boot_path)
+assert find_android_boot_companion(path) == ""
+ap_path = "work\\AP_test.tar"
+write_file(ap_path, [0])
+assert find_android_ap_companion(path) == ap_path
+remove_file(ap_path)
+assert find_android_ap_companion(path) == ""
+remove_file(path)
+print("test_android_system_windows: ok")

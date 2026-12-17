@@ -1,0 +1,19 @@
+from control.settings_windows import load_data_root, save_data_root
+from tigrfs_windows import exists, remove_file
+
+
+path = "work\\daomaivm-data-root-test.txt"
+if exists(path): remove_file(path)
+if exists(path + ".bak"): remove_file(path + ".bak")
+assert load_data_root(path, "work\\data") == "work\\data"
+save_data_root(path, "D:\\VM Data")
+assert load_data_root(path, "work\\data") == "D:\\VM Data"
+failed: bool = False
+try:
+    save_data_root(path, "bad,path")
+except ValueError:
+    failed = True
+assert failed
+remove_file(path)
+if exists(path + ".bak"): remove_file(path + ".bak")
+print("test_settings_windows: ok")

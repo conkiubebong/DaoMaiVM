@@ -1,0 +1,173 @@
+class IntBox:
+    value: int
+
+    def __init__(self, value: int) -> None:
+        self.value = value
+
+
+class TextBox:
+    left: str
+    right: str
+
+    def __init__(self, value: str) -> None:
+        self.left = value
+        self.right = value + ".copy"
+
+
+class ListBox:
+    values: list[str]
+
+    def __init__(self, value: str) -> None:
+        self.values = [value, value + ".copy"]
+
+
+class WideBox:
+    a: str
+    b: str
+    c: str
+    d: str
+    e: str
+    f: str
+    g: str
+    h: str
+    i: str
+    j: str
+    k: str
+    l: str
+    m: str
+    n: str
+    o: str
+    p: str
+    q: str
+    r: str
+    s: str
+    t: str
+    u: str
+    v: str
+    w: str
+
+    def __init__(self, value: str) -> None:
+        self.a = value
+        self.b = value
+        self.c = value
+        self.d = value
+        self.e = value
+        self.f = value
+        self.g = value
+        self.h = value
+        self.i = value
+        self.j = value
+        self.k = value
+        self.l = value
+        self.m = value
+        self.n = value
+        self.o = value
+        self.p = value
+        self.q = value
+        self.r = value
+        self.s = value
+        self.t = value
+        self.u = value
+        self.v = value
+        self.w = value
+
+
+class CoreGroup:
+    a: str
+    b: str
+    c: str
+    d: str
+    e: str
+
+    def __init__(self, value: str) -> None:
+        self.a = value
+        self.b = value
+        self.c = value
+        self.d = value
+        self.e = value
+
+
+class GroupedBox:
+    first: CoreGroup
+    second: CoreGroup
+    third: CoreGroup
+    fourth: CoreGroup
+    fifth: CoreGroup
+
+    def __init__(self, value: str) -> None:
+        self.first = CoreGroup(value)
+        self.second = CoreGroup(value)
+        self.third = CoreGroup(value)
+        self.fourth = CoreGroup(value)
+        self.fifth = CoreGroup(value)
+
+
+class OneNested:
+    child: CoreGroup
+
+    def __init__(self, value: str) -> None:
+        self.child = CoreGroup(value)
+
+
+class RecordLike:
+    label: str
+    value: int
+
+    def __init__(self, label: str, value: int) -> None:
+        self.label = label
+        self.value = value
+
+
+class RegistryLike:
+    records: list[RecordLike]
+
+    def __init__(self) -> None:
+        self.records = []
+
+    def churn(self) -> None:
+        i: int = 0
+        while i < 1000:
+            self.records.append(RecordLike("record-" + str(i), i))
+            self.records.pop()
+            i += 1
+
+
+i: int = 0
+while i < 1000:
+    IntBox(i)
+    i += 1
+print("test_memory_shapes: int_box ok")
+
+i = 0
+while i < 1000:
+    TextBox("text-" + str(i))
+    i += 1
+print("test_memory_shapes: text_box ok")
+
+i = 0
+while i < 1000:
+    ListBox("list-" + str(i))
+    i += 1
+print("test_memory_shapes: list_box ok")
+
+i = 0
+while i < 1000:
+    WideBox("wide-" + str(i))
+    i += 1
+print("test_memory_shapes: wide_box ok")
+
+i = 0
+while i < 1000:
+    GroupedBox("grouped-" + str(i))
+    i += 1
+print("test_memory_shapes: grouped_box ok")
+
+i = 0
+while i < 1000:
+    OneNested("nested-" + str(i))
+    i += 1
+print("test_memory_shapes: one_nested ok")
+
+registry = RegistryLike()
+registry.churn()
+print("test_memory_shapes: registry_like ok")

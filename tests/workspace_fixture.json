@@ -1,0 +1,1 @@
+[{"id":"vm-1","name":"Workspace VM","guest":"linux","arch":"x86_64","machine":"q35","memory_mb":256,"cpus":1,"iso_path":"","disk_path":"","disk_format":"qcow2","firmware_path":"","network_mode":"none","network_interface":"","qmp_path":"work/mcp-workspace.qmp","serial_path":"","forwards":[]}]

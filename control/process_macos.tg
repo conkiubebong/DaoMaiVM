@@ -1,0 +1,313 @@
+"""Small Darwin process adapter for the DaoMaiVM owner loop.
+
+This is deliberately separate from the Linux adapter: Darwin has different
+library names and process ABI details.  It uses libSystem's posix_spawn,
+waitpid and kill directly, never invokes a shell, and keeps the launch path
+bounded.  Standard streams are inherited for now; the owner loop still gets
+correct lifecycle/reap events while the native pipe module is being released.
+"""
+
+import mem
+from proc_command import ProcCommand, ProcResult
+from control.profile import VmLaunchPlan
+from control.session import VM_ERROR, VM_RUNNING, VM_STARTING, VM_STOPPED, VmSession
+from control.macos_pipe_process_light import DarwinPipeChild, spawn_capture
+
+
+@extern("C", dll="libSystem.B.dylib", name="posix_spawn")
+def _darwin_spawn(pid: list[int], path: int, actions: int,
+                  attr: int, argv: int, envp: int) -> i32:
+    pass
+
+
+@extern("C", dll="libSystem.B.dylib", name="malloc")
+def _darwin_malloc(size: int) -> int:
+    pass
+
+
+@extern("C", dll="libSystem.B.dylib", name="free")
+def _darwin_free(block: int) -> None:
+    pass
+
+
+@extern("C", dll="libSystem.B.dylib", name="memcpy")
+def _darwin_memcpy(destination: int, source: int, size: int) -> int:
+    pass
+
+
+@extern("C", dll="libSystem.B.dylib", name="waitpid")
+def _darwin_waitpid(pid: i32, status: list[int], flags: i32) -> i32:
+    pass
+
+
+@extern("C", dll="libSystem.B.dylib", name="kill")
+def _darwin_kill(pid: i32, sig: i32) -> i32:
+    pass
+
+
+@extern("C", dll="libSystem.B.dylib", name="setpgid")
+def _darwin_setpgid(pid: i32, group: i32) -> i32:
+    pass
+
+
+@extern("C", dll="libSystem.B.dylib", name="nanosleep")
+def _darwin_nanosleep(request: list[int], remaining: int) -> i32:
+    pass
+
+
+WNOHANG = 1
+SIGKILL = 9
+
+
+def _c_string(value: str) -> int:
+    data: list[u8] = value.encode_utf8z()
+    words: list[int] = []
+    offset: int = 0
+    while offset < len(data):
+        word: int = 0
+        byte_index: int = 0
+        while byte_index < 8 and offset + byte_index < len(data):
+            word = word | (int(data[offset + byte_index]) << (byte_index * 8))
+            byte_index += 1
+        words.append(word)
+        offset += 8
+    block: int = _darwin_malloc(len(words) * 8)
+    if block == 0:
+        return 0
+    _darwin_memcpy(block, mem.address_of(words), len(words) * 8)
+    return block
+
+
+def _string_array(values: list[str], strings: list[int]) -> int:
+    """Create one argv pointer block and retain/free every C string explicitly."""
+    pointers: list[int] = []
+    total: int = (len(values) + 1) * 8
+    for value in values:
+        string_block: int = _c_string(value)
+        if string_block == 0:
+            for old_block in strings:
+                _darwin_free(old_block)
+            return 0
+        strings.append(string_block)
+        pointers.append(string_block)
+    pointers.append(0)
+    block: int = _darwin_malloc(total)
+    if block == 0:
+        for string_block in strings:
+            _darwin_free(string_block)
+        return 0
+    _darwin_memcpy(block, mem.address_of(pointers), len(pointers) * 8)
+    return block
+
+
+def _sleep_for(wait_ms: int) -> None:
+    if wait_ms <= 0:
+        return
+    slice_ms: int = wait_ms
+    if slice_ms > 50:
+        slice_ms = 50
+    request: list[int] = [0, slice_ms * 1000000]
+    _darwin_nanosleep(request, 0)
+
+
+def _wait_status(raw: int, result: ProcResult) -> None:
+    if (raw & 127) == 0:
+        result.code = (raw >> 8) & 255
+    else:
+        result.code = -1
+        result.signal = raw & 127
+
+
+class ProcessEvent:
+    kind: str
+    stdout: list[int]
+    stderr: list[int]
+    exit_code: int
+    error: str
+
+    def __init__(self) -> None:
+        self.kind = "running"
+        self.stdout = []
+        self.stderr = []
+        self.exit_code = -1
+        self.error = ""
+
+
+class MacosProcessChild:
+    pid: int
+    running: bool
+    process_group: bool
+    result_value: ProcResult
+
+    def __init__(self) -> None:
+        self.pid = 0
+        self.running = False
+        self.process_group = False
+        self.result_value = ProcResult()
+        self.result_value.unix = True
+
+    def result(self) -> ProcResult:
+        return self.result_value
+
+    def pump(self, wait_ms: int) -> bool:
+        if not self.running:
+            return False
+        status: list[int] = [0]
+        waited: int = int(_darwin_waitpid(i32(self.pid), status, i32(WNOHANG)))
+        if waited == self.pid:
+            self.running = False
+            _wait_status(int(status[0]), self.result_value)
+            return False
+        _sleep_for(wait_ms)
+        return True
+
+    def kill(self) -> None:
+        if self.running:
+            if self.process_group and int(_darwin_kill(i32(-self.pid), i32(SIGKILL))) != 0:
+                _darwin_kill(i32(self.pid), i32(SIGKILL))
+            else:
+                _darwin_kill(i32(self.pid), i32(SIGKILL))
+
+
+def proc_spawn(command: ProcCommand) -> MacosProcessChild:
+    child: MacosProcessChild = MacosProcessChild()
+    result: ProcResult = child.result_value
+    result.started = False
+    if command.program == "" or "\x00" in command.program:
+        result.error = "invalid program"
+        return child
+    if len(command.args) > 4096:
+        result.error = "too many process arguments"
+        return child
+    argv: list[str] = [command.program]
+    argv.extend(command.args)
+    strings: list[int] = []
+    argv_block: int = _string_array(argv, strings)
+    if argv_block == 0:
+        result.error = "native process argument allocation failed"
+        return child
+    empty_environment: int = _darwin_malloc(8)
+    if empty_environment == 0:
+        _darwin_free(argv_block)
+        for string_block in strings:
+            _darwin_free(string_block)
+        result.error = "native process environment allocation failed"
+        return child
+    zero: list[int] = [0]
+    _darwin_memcpy(empty_environment, mem.address_of(zero), 8)
+    path: int = strings[0]
+    pid: list[int] = [0]
+    rc: int = int(_darwin_spawn(pid, path, 0, 0, argv_block, empty_environment))
+    _darwin_free(argv_block)
+    _darwin_free(empty_environment)
+    for string_block in strings:
+        _darwin_free(string_block)
+    if rc != 0:
+        result.error = "native process start failed: " + str(rc)
+        result.os_error = rc
+        return child
+    child.pid = int(pid[0])
+    child.process_group = int(_darwin_setpgid(i32(child.pid), i32(child.pid))) == 0
+    child.running = True
+    result.started = True
+    return child
+
+
+class MacosProcessSession:
+    session: VmSession
+    child: DarwinPipeChild
+    started: bool
+
+    def __init__(self, vm_id: str) -> None:
+        self.session = VmSession(vm_id)
+        self.child = DarwinPipeChild()
+        self.started = False
+
+    def start_plan(self, plan: VmLaunchPlan, max_output: int) -> ProcessEvent:
+        if self.session.state not in [VM_STOPPED, VM_ERROR]:
+            raise ValueError("process start is invalid from " + self.session.state)
+        if max_output < 1024:
+            raise ValueError("max_output must be at least 1024")
+        self.session.start()
+        self.child = spawn_capture(plan.executable, plan.args, max_output)
+        event: ProcessEvent = ProcessEvent()
+        if not self.child.running:
+            self.session.fail("native process start failed")
+            event.kind = "error"
+            event.error = self.session.last_error
+            return event
+        self.started = True
+        self.session.mark_running()
+        return event
+
+    def start_plan_unchecked(self, plan: VmLaunchPlan) -> ProcessEvent:
+        """Compiler-friendly owner-loop entry after the manager validated state."""
+        self.session.state = VM_STARTING
+        self.child = spawn_capture(plan.executable, plan.args, 1048576)
+        event: ProcessEvent = ProcessEvent()
+        if not self.child.running:
+            self.session.state = VM_ERROR
+            self.session.last_error = "native process start failed"
+            event.kind = "error"
+            event.error = self.session.last_error
+            return event
+        self.started = True
+        self.session.state = VM_RUNNING
+        return event
+
+    def start_program_unchecked(self, executable: str, args: list[str]) -> bool:
+        """Minimal Darwin launcher entry for the companion process."""
+        self.session.state = VM_STARTING
+        self.child = spawn_capture(executable, args, 1048576)
+        if not self.child.running:
+            self.session.state = VM_ERROR
+            self.session.last_error = "native process start failed"
+            return False
+        self.started = True
+        self.session.state = VM_RUNNING
+        return True
+
+    def pump(self, wait_ms: int) -> ProcessEvent:
+        if not self.started:
+            raise ValueError("process has not started")
+        running: bool = self.child.pump(wait_ms)
+        event: ProcessEvent = ProcessEvent()
+        event.stdout = self.child.take_output()
+        if len(event.stdout) > 0:
+            event.kind = "output"
+        if running:
+            return event
+        self.started = False
+        event.exit_code = self.child.exit_code
+        if self.child.exit_code == 0:
+            self.session.stop()
+            self.session.mark_stopped()
+            event.kind = "stopped"
+        else:
+            self.session.fail("process exited with code " + str(self.child.exit_code))
+            event.kind = "error"
+            event.error = self.session.last_error
+        return event
+
+    def stop(self) -> None:
+        if self.started:
+            self.child.stop()
+            while self.child.pump():
+                pass
+            self.started = False
+        if self.session.state in [VM_STARTING, VM_RUNNING, VM_ERROR]:
+            self.session.state = VM_STOPPED
+
+
+def macos_process_start_unchecked(process: MacosProcessSession,
+                                  executable: str, args: list[str]) -> bool:
+    """Top-level Darwin launch entry avoids ARM64 method-dispatch unwind code."""
+    process.session.state = VM_STARTING
+    process.child = spawn_capture(executable, args, 1048576)
+    if not process.child.running:
+        process.session.state = VM_ERROR
+        process.session.last_error = "native process start failed"
+        return False
+    process.started = True
+    process.session.state = VM_RUNNING
+    return True

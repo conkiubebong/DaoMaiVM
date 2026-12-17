@@ -1,0 +1,140 @@
+"""Bounded extraction of Android boot members from a Samsung AP tar.
+
+The system partition stays external. This adapter only indexes the tar headers
+and copies the selected boot/vendor_boot members in bounded chunks; it never
+extracts the complete firmware archive or accepts an arbitrary output path
+outside the caller's chosen workspace.
+"""
+
+from tigrfs_windows import create_dir_all, exists, file_size, read_range, truncate, write_file, write_range
+
+
+MAX_AP_MEMBER: int = 134217728
+_COPY_CHUNK: int = 65536
+
+
+def _parent(path: str) -> str:
+    slash: int = path.rfind("\\")
+    if slash < 0:
+        slash = path.rfind("/")
+    if slash <= 0:
+        return ""
+    return path[0:slash]
+
+
+def _member_name(name: str) -> bool:
+    return name == "boot.img.lz4" or name == "vendor_boot.img.lz4"
+
+
+def _is_named(name: str, wanted: str) -> bool:
+    return name == wanted or name == "./" + wanted
+
+
+def _field_text(data: list[int], start: int, count: int) -> str:
+    raw: list[u8] = []
+    end: int = start + count
+    i: int = start
+    while i < end and i < len(data) and data[i] != 0:
+        raw.append(u8(data[i] & 255))
+        i += 1
+    raw.append(u8(0))
+    return raw.decode_utf8()
+
+
+def _field_octal(data: list[int], start: int, count: int) -> int:
+    value: int = 0
+    saw_digit: bool = False
+    end: int = start + count
+    i: int = start
+    while i < end and i < len(data):
+        code: int = data[i] & 255
+        if code == 0 or code == 32:
+            i += 1
+            continue
+        if code < 48 or code > 55:
+            raise ValueError("AP tar numeric field is invalid")
+        value = value * 8 + code - 48
+        saw_digit = True
+        i += 1
+    if not saw_digit:
+        return 0
+    return value
+
+
+def _find_member(archive_path: str, wanted: str) -> list[int]:
+    """Return [body offset, size] for a regular ustar member."""
+    archive_size: int = file_size(archive_path)
+    offset: int = 0
+    while offset + 512 <= archive_size:
+        header = read_range(archive_path, offset, 512)
+        if len(header) != 512:
+            raise ValueError("AP tar header is truncated")
+        empty: bool = True
+        for byte in header:
+            if byte != 0:
+                empty = False
+                break
+        if empty:
+            return []
+        name: str = _field_text(header, 0, 100)
+        prefix: str = _field_text(header, 345, 155)
+        if prefix != "":
+            name = prefix + "/" + name
+        size: int = _field_octal(header, 124, 12)
+        typeflag: int = header[156] & 255
+        if _is_named(name, wanted) and (typeflag == 0 or typeflag == 48):
+            return [offset + 512, size]
+        padded: int = ((size + 511) // 512) * 512
+        if padded < size or offset + 512 + padded > archive_size:
+            raise ValueError("AP tar member is truncated")
+        offset += 512 + padded
+    raise ValueError("AP tar has no end marker")
+
+
+def extract_ap_boot_member(archive_path: str, member_name: str,
+                           target_path: str, max_size: int = MAX_AP_MEMBER) -> None:
+    """Extract only boot.img.lz4 or vendor_boot.img.lz4 to a new file."""
+    if archive_path == "" or target_path == "" or not _member_name(member_name):
+        raise ValueError("AP member is not an allowed Android boot artifact")
+    if not exists(archive_path) or file_size(archive_path) <= 0:
+        raise ValueError("AP archive does not exist")
+    if exists(target_path):
+        raise ValueError("AP artifact target already exists")
+    if max_size < 4096 or max_size > MAX_AP_MEMBER:
+        raise ValueError("AP artifact size limit is invalid")
+    member = _find_member(archive_path, member_name)
+    if len(member) != 2:
+        raise ValueError("AP archive member is missing: " + member_name)
+    body_offset: int = member[0]
+    member_size: int = member[1]
+    if member_size <= 0 or member_size > max_size:
+        raise ValueError("AP archive member exceeds the bounded size")
+    parent = _parent(target_path)
+    if parent != "":
+        create_dir_all(parent)
+    write_file(target_path, [])
+    truncate(target_path, member_size)
+    offset: int = 0
+    while offset < member_size:
+        count: int = member_size - offset
+        if count > _COPY_CHUNK:
+            count = _COPY_CHUNK
+        part = read_range(archive_path, body_offset + offset, count)
+        if len(part) != count:
+            raise ValueError("AP archive member is truncated")
+        write_range(target_path, offset, part)
+        offset += count
+
+
+def ap_has_boot_members(archive_path: str) -> bool:
+    """Return whether the AP tar contains both boot artifacts needed for import."""
+    if archive_path == "" or not exists(archive_path):
+        return False
+    boot: list[int] = []
+    vendor: list[int] = []
+    try:
+        boot = _find_member(archive_path, "boot.img.lz4")
+        vendor = _find_member(archive_path, "vendor_boot.img.lz4")
+    except ValueError:
+        return False
+    return len(boot) == 2 and len(vendor) == 2

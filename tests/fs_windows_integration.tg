@@ -1,0 +1,10 @@
+from tigrfs_windows import exists
+
+
+def main() -> None:
+    assert exists("README.md")
+    assert not exists("dao-mai-file-that-does-not-exist.iso")
+    print("fs_windows_integration: ok")
+
+
+main()

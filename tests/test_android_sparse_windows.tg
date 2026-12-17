@@ -1,0 +1,36 @@
+from control.android_sparse_windows import convert_android_sparse_image
+from tigrfs_windows import exists, file_size, read_file, remove_file, write_file
+
+
+def le16(value: int) -> list[int]:
+    return [value & 255, (value >> 8) & 255]
+
+
+def le32(value: int) -> list[int]:
+    return [value & 255, (value >> 8) & 255,
+            (value >> 16) & 255, (value >> 24) & 255]
+
+
+source = "work\\sparse-test.img"
+target = "work\\sparse-test.raw.img"
+if exists(source): remove_file(source)
+if exists(target): remove_file(target)
+data: list[int] = []
+data.extend(le32(0xED26FF3A))
+data.extend(le16(1)); data.extend(le16(0)); data.extend(le16(28)); data.extend(le16(12))
+data.extend(le32(4)); data.extend(le32(3)); data.extend(le32(2)); data.extend(le32(0))
+# RAW: one block containing A/B bytes.
+data.extend(le16(0xCAC1)); data.extend(le16(0)); data.extend(le32(1)); data.extend(le32(16))
+data.extend([65, 66, 67, 68])
+# FILL: two blocks filled with 0x11223344.
+data.extend(le16(0xCAC2)); data.extend(le16(0)); data.extend(le32(2)); data.extend(le32(16))
+data.extend([0x44, 0x33, 0x22, 0x11])
+write_file(source, data)
+convert_android_sparse_image(source, target)
+assert file_size(target) == 12
+raw = read_file(target)
+assert raw[0] == 65 and raw[3] == 68
+assert raw[4] == 0x44 and raw[5] == 0x33 and raw[11] == 0x11
+remove_file(source)
+remove_file(target)
+print("test_android_sparse_windows: ok")

@@ -1,0 +1,23 @@
+from control.launch import build_resolved_launch_plan
+from control.macos_native_bridge import build_macos_restore_plan
+from control.profile import PortForward, VmProfile
+
+profile = VmProfile("mac-restore", "macOS 27", "aarch64", "apple-vm",
+                    4096, 4, "E:/DaoMaiVMData/macos27/UniversalMac_27.3_26C62_Restore.ipsw",
+                    "", "raw", "", "nat", "", "",
+                    [PortForward("tcp", "127.0.0.1", 22222, 22)], "macos",
+                    "", "", "work/mac-restore/data.img", 4096, "raw")
+plan = build_macos_restore_plan(profile, "/Applications/DaoMaiVM/native-host-helper",
+                                "work/mac-restore.control")
+resolved = build_resolved_launch_plan(profile, "host-native",
+                                      "/Applications/DaoMaiVM/native-host-helper", "",
+                                      "work/mac-restore.control")
+assert plan.args[0] == "start"
+assert plan.args.index("--guest") >= 0
+assert plan.args[plan.args.index("--guest") + 1] == "macos"
+assert plan.args.index("--restore") >= 0
+assert plan.args[plan.args.index("--restore") + 1].endswith(".ipsw")
+assert plan.args.index("--data") >= 0
+assert plan.args.index("--forward") >= 0
+assert resolved.args == plan.args
+print("test_macos_restore_plan: ok")

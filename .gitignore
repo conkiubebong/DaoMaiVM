@@ -3,6 +3,7 @@
 /work/
 /out/
 __tgcache__/
+native/**/target/
 *.exe
 *.pdb
 *.obj

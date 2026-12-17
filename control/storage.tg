@@ -1,0 +1,137 @@
+"""Bounded per-VM storage operations for shared system images and data disks."""
+
+from tigrfs_windows import copy_file, create_dir_all, exists, file_size, truncate, write_file
+from control.profile import VmProfile, clone_port_forwards
+
+
+MAX_DATA_SIZE_MB: int = 1048576
+
+
+def validate_mcp_clone_target(source: str, target: str) -> None:
+    """Keep an AI-requested clone beside the source data disk.
+
+    MCP callers may choose the filename and size, but they must not turn a VM
+    clone into an arbitrary host-file write.  The UI has its own selected data
+    root; this guard is for the untrusted path supplied over MCP.
+    """
+    if source == "" or target == "":
+        raise ValueError("clone storage paths are required")
+    source_norm: str = source.replace("\\", "/").lower()
+    target_norm: str = target.replace("\\", "/").lower()
+    if source_norm.find("..") >= 0 or target_norm.find("..") >= 0:
+        raise ValueError("clone storage paths cannot contain parent traversal")
+    source_separator: int = source_norm.rfind("/")
+    target_separator: int = target_norm.rfind("/")
+    source_parent: str = source_norm[:source_separator] if source_separator >= 0 else ""
+    target_parent: str = target_norm[:target_separator] if target_separator >= 0 else ""
+    if source_parent != target_parent:
+        raise ValueError("clone data must stay in the source data directory")
+    if source_norm == target_norm:
+        raise ValueError("clone target must differ from source data")
+
+
+def default_data_disk_path(data_root: str, vm_id: str, data_format: str) -> str:
+    """Return the private data-disk path for a VM under the selected root."""
+    if data_root == "" or vm_id == "":
+        raise ValueError("data root and VM id are required")
+    if data_format == "raw":
+        suffix: str = ".img"
+    elif data_format == "qcow2":
+        suffix = ".qcow2"
+    else:
+        raise ValueError("unsupported data disk format")
+    return data_root + "\\" + vm_id + suffix
+
+
+class VmStorageSpec:
+    system_image_path: str
+    data_path: str
+    data_size_mb: int
+
+    def __init__(self, system_image_path: str, data_path: str,
+                 data_size_mb: int) -> None:
+        self.system_image_path = system_image_path
+        self.data_path = data_path
+        self.data_size_mb = data_size_mb
+
+
+def validate_storage(spec: VmStorageSpec) -> None:
+    if spec.system_image_path == "":
+        raise ValueError("system image path is required")
+    if spec.data_path == "":
+        raise ValueError("data path is required")
+    if spec.system_image_path == spec.data_path:
+        raise ValueError("system image and data path must differ")
+    if spec.data_size_mb < 128 or spec.data_size_mb > MAX_DATA_SIZE_MB:
+        raise ValueError("data size is outside the supported range")
+
+
+def create_data_disk(spec: VmStorageSpec) -> None:
+    validate_storage(spec)
+    separator: int = spec.data_path.rfind("\\")
+    if separator < 0:
+        separator = spec.data_path.rfind("/")
+    if separator > 0:
+        create_dir_all(spec.data_path[:separator])
+    if exists(spec.data_path):
+        raise ValueError("data disk already exists")
+    write_file(spec.data_path, [])
+    truncate(spec.data_path, spec.data_size_mb * 1024 * 1024)
+
+
+def clone_data_disk(source: str, target: str, data_size_mb: int = 0) -> None:
+    """Clone a private data disk and optionally resize the result."""
+    if source == "" or target == "" or source == target:
+        raise ValueError("clone paths are invalid")
+    if file_size(source) <= 0:
+        raise ValueError("source data disk is empty")
+    if data_size_mb != 0 and (data_size_mb < 128 or data_size_mb > MAX_DATA_SIZE_MB):
+        raise ValueError("clone data size is outside the supported range")
+    if data_size_mb != 0 and data_size_mb * 1024 * 1024 < file_size(source):
+        raise ValueError("raw clone can only grow or keep the source size")
+    separator: int = target.rfind("\\")
+    if separator < 0:
+        separator = target.rfind("/")
+    if separator > 0:
+        create_dir_all(target[:separator])
+    copy_file(source, target)
+    if data_size_mb != 0:
+        truncate(target, data_size_mb * 1024 * 1024)
+
+
+def resize_data_disk(path: str, data_size_mb: int) -> None:
+    """Resize an existing raw private data disk without changing its path."""
+    if path == "":
+        raise ValueError("data path is required")
+    if data_size_mb < 128 or data_size_mb > MAX_DATA_SIZE_MB:
+        raise ValueError("data size is outside the supported range")
+    if not exists(path):
+        raise ValueError("data disk does not exist")
+    requested_bytes: int = data_size_mb * 1024 * 1024
+    if requested_bytes < file_size(path):
+        raise ValueError("raw resize can only grow the data disk")
+    truncate(path, requested_bytes)
+
+
+def clone_vm_profile(source: VmProfile, new_id: str, new_name: str,
+                     new_data_path: str, new_qmp_path: str,
+                     data_size_mb: int = 0, new_host_port: int = 0,
+                     new_serial_path: str = "") -> VmProfile:
+    """Clone metadata while keeping the system image shared."""
+    if new_id == "" or new_name == "" or new_data_path == "":
+        raise ValueError("clone metadata is incomplete")
+    size: int = data_size_mb
+    if size == 0:
+        size = source.data_size_mb
+    serial_path: str = new_serial_path
+    if serial_path == "":
+        serial_path = source.serial_path
+    return VmProfile(new_id, new_name, source.arch, source.machine,
+                     source.memory_mb, source.cpus, source.iso_path, "",
+                     source.disk_format, source.firmware_path,
+                     source.network_mode, new_qmp_path, serial_path,
+                     clone_port_forwards(source.forwards, new_host_port),
+                     source.guest, source.network_interface,
+                     source.system_image_path, new_data_path, size,
+                     source.data_format, source.initrd_path,
+                     source.vendor_ramdisk_path, source.dtb_path)

@@ -1,0 +1,8 @@
+"""Linux host capability probes used by the portable control companion."""
+
+from tigrfs_linux import exists
+
+
+def has_kvm_linux() -> bool:
+    """Return true only when the KVM device is actually present."""
+    return exists("/dev/kvm")

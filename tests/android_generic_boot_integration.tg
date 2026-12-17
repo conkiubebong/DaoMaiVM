@@ -1,0 +1,12 @@
+from tigrfs_windows import exists, read_text
+
+
+marker_path = "work/android-generic-boot.marker"
+if not exists(marker_path):
+    raise ValueError("generic Android boot marker was not created")
+marker = read_text(marker_path)
+if marker.find("boot_completed=1") < 0:
+    raise ValueError("generic Android boot did not reach sys.boot_completed=1")
+if marker.find("abi=") < 0:
+    raise ValueError("generic Android ABI was not recorded")
+print("android_generic_boot_integration: boot completed")

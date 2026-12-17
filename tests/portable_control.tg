@@ -1,0 +1,39 @@
+"""Target-neutral control-plane probe.
+
+This deliberately imports no window, socket or host-process adapter. It is
+compiled for every desktop target to keep profile validation, backend choice,
+port allocation and lifecycle state portable before platform ports are added.
+"""
+
+from control.backend import HostCapabilities, resolve_backend
+from control.ports import first_free_port, release_port
+from control.profile import PortForward, VmProfile, validate_profile
+from control.session import VmSession
+
+
+def main() -> None:
+    used: list[int] = []
+    port: int = first_free_port(used, 22022)
+    used.append(port)
+    assert port == 22022
+    release_port(used, port)
+    assert len(used) == 0
+    profile = VmProfile("portable", "Portable VM", "aarch64", "virt", 512, 1,
+                        "images/guest.img", "", "raw", "", "nat", "", "",
+                        [PortForward("tcp", "127.0.0.1", 22022, 22)])
+    validate_profile(profile)
+    host = HostCapabilities("macos", "aarch64", False, False, True, True, False, False, True)
+    choice = resolve_backend("linux", "aarch64", "raw", host, False)
+    assert choice.supported
+    assert choice.acceleration == "hvf"
+    session = VmSession(profile.id)
+    assert session.start().kind == "starting"
+    assert session.mark_running().kind == "running"
+    assert session.pause().kind == "paused"
+    assert session.resume().kind == "running"
+    assert session.stop().kind == "stopping"
+    assert session.mark_stopped().kind == "stopped"
+    print("portable_control: ok")
+
+
+main()

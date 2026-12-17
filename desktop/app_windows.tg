@@ -1,0 +1,1529 @@
+"""First native DaoMaiUI shell for the DaoMaiVM workspace.
+
+The manager tab is intentionally backend-neutral.  It owns tab layout and
+selection; VmSession and backend adapters remain in ``control``.
+"""
+
+from daomaiui.core.context import Ui
+from daomaiui.core.types import UiInput
+from daomaiui.platform.win32 import UiWindow
+from daomaiui.render.raster import UiFramebuffer
+#if feature("ui-debug")
+from daomaiui.debug.server import UiDebugServer
+#endif
+from daomaiui import dcl_push_button
+from daomaiui.theme.style_sheet import dss_clear, dss_load, dss_style_from_sheet
+from daomaiui.theme.widgets import dui_all_sheets
+from daomaiui.text.font_registry import dui_fonts_load_file
+from daomaiui.containers.row import dct_row_begin, dct_row_end
+from daomaiui.containers.grid import dct_grid_begin, dct_grid_cell, dct_grid_cell_end, dct_grid_end
+from daomaiui.containers.splitter import dct_splitter_begin, dct_splitter_next, dct_splitter_end
+from daomaiui.containers.constants import DCT_ALIGN_FILL, DCT_FILL
+from daomaiui.containers.spring import dct_spring
+from daomaiui.containers.frame import dct_frame_begin, dct_frame_end
+from daomaiui.containers.constants import DCT_FRAME_STYLED, DCT_LOOK_RAISED
+from daomaiui.kit.button import dk_button, dk_button_icon
+from daomaiui.kit.constants import DK_BTN_PRIMARY, DK_BTN_PLAIN, DK_BTN_GHOST, DK_ICON_PLUS, DK_ICON_SEARCH, DK_ICON_GEAR
+from daomaiui.kit.labels import dk_caption, dk_label, dk_row_title
+from daomaiui.kit.card import dk_card_begin, dk_card_end
+from daomaiui.kit.chip import dk_chip
+from daomaiui.kit.search_field import dk_search_field
+from daomaiui.theme.widgets import dsh_begin_scroll, dsh_end_scroll
+from daomaiui.containers.menu_bar import dct_menu_bar_begin, dct_menu_bar_end
+from daomaiui.containers.menu import dct_menu_begin, dct_menu_end, dct_menu_item, dct_menu_separator
+from daomaiui.containers.tabs import dct_tab_added, dct_tab_bar, dct_tab_closed, dct_tab_moved_from, dct_tab_moved_to
+from daomaiui.containers.constants import DCT_TABS_ADD, DCT_TABS_CLOSABLE, DCT_TABS_CTRL_TAB, DCT_TABS_MENU, DCT_TABS_MOVABLE
+from daomaiui.dialogs.constants import DDL_BTN_OK, DDL_FMODE_FOLDER, DDL_FMODE_OPEN, DDL_FREQ_GO, DDL_FREQ_REFRESH, DDL_FREQ_UP
+from daomaiui.dialogs.files import DdlFiles, ddl_file_open, ddl_folder, ddl_files_add, ddl_files_add_filter, ddl_files_begin_entries, ddl_files_end_entries, ddl_files_open, ddl_files_take_request
+from tigrfs_windows import FILE_DIR, exists as file_exists, read_dir, remove_file
+from tigr_net import interfaces
+from proc_windows import proc_getenv
+from control.backend import HostCapabilities
+from control.discovery_windows import find_native_microvm, find_native_microvm_alt, find_compatibility_backend, find_image_tool, find_program, has_whpx
+from control.manager import VmManager
+from control.process_windows import WindowsProcessSession
+from control.profile import VmLaunchPlan, VmProfile
+from control.launch import build_resolved_launch_plan
+from control.workspace_windows import load_workspace, save_workspace
+from control.settings_windows import load_data_root, save_data_root
+from control.qmp_transport import qmp_action
+from control.console_request import prepare_adb_request, prepare_ssh_request
+from control.ports import first_free_port, release_port, validate_port
+from control.profile import PortForward
+from control.storage import VmStorageSpec, clone_data_disk, clone_vm_profile, create_data_disk, default_data_disk_path, resize_data_disk
+from control.storage_windows import create_cow_overlay, resize_cow_overlay
+from control.boot_images_windows import decompress_firmware_lz4, extract_android_boot, extract_vendor_boot_v3, merge_android_ramdisks
+from control.android_system_windows import android_system_boot_ready, classify_android_system_image, find_android_ap_companion, find_android_boot_companion
+
+#if feature("ui-debug")
+class UiInspector:
+    server: UiDebugServer
+
+    def __init__(self, port: int, token: str) -> None:
+        self.server = UiDebugServer(port, token)
+
+    def take_action(self) -> str:
+        return self.server.take_action()
+
+    def poll(self, ui: Ui, framebuffer: UiFramebuffer) -> None:
+        self.server.poll_frame(ui, framebuffer)
+
+    def close(self) -> None:
+        self.server.close()
+#else
+class UiInspector:
+    def __init__(self, port: int, token: str) -> None:
+        pass
+
+    def take_action(self) -> str:
+        return ""
+
+    def poll(self, ui: Ui, framebuffer: UiFramebuffer) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+#endif
+
+
+def profile_image_kind(profile: VmProfile) -> str:
+    if profile.guest == "macos" and profile.iso_path.endswith(".ipsw"):
+        return "ipsw"
+    if profile.firmware_path != "" and profile.guest in ["linux", "android"]:
+        return "kernel-rootfs"
+    return "iso"
+
+
+def populate_file_dialog(files: DdlFiles, folder: str) -> bool:
+    try:
+        entries = read_dir(folder)
+    except Exception:
+        return False
+    ddl_files_begin_entries(files, folder)
+    i: int = 0
+    while i < len(entries):
+        entry = entries[i]
+        full_path: str = folder
+        if len(full_path) > 0 and full_path[len(full_path) - 1:len(full_path)] != "\\":
+            full_path += "\\"
+        full_path += entry.name
+        # File size is optional for choosing an image; keeping directory
+        # listing cheap avoids stat calls for every entry in large folders.
+        ddl_files_add(files, entry.name, entry.kind == FILE_DIR, 0, "")
+        i += 1
+    ddl_files_end_entries(files)
+    return True
+
+
+def bytes_text(data: list[int]) -> str:
+    out: list[u8] = []
+    i: int = 0
+    while i < len(data):
+        out.append(u8(data[i] & 255))
+        i += 1
+    out.append(u8(0))
+    return out.decode_utf8()
+
+
+def append_log(logs: list[str], text: str) -> None:
+    if text == "":
+        return
+    logs.append(text)
+    while len(logs) > 128:
+        logs.pop(0)
+
+
+def stop_all_processes(processes: list[WindowsProcessSession]) -> None:
+    """Stop and reap every guest before the native window is destroyed."""
+    index: int = 0
+    while index < len(processes):
+        processes[index].stop()
+        index += 1
+
+
+def main() -> None:
+    window = UiWindow()
+    if not window.open("DaoMaiVM", 1100, 720):
+        return
+    ui = Ui()
+    # DaoMaiUI's complete dark sheet gives the desktop a deliberate visual
+    # hierarchy while keeping all VM/backend behaviour in the control layer.
+    dss_clear()
+    dss_load(dui_all_sheets(True))
+    dss_load("""
+        app-window { background: #0B1020; color: #E7EEF9; }
+        button { border-radius: 9px; transition: all 120ms ease-out; }
+        button.primary { background: #4F8CFF; color: #FFFFFF; border: 1px solid #6FA2FF; }
+        button.primary:hover { background: #6A9EFF; transform: translateY(-1px); }
+        button.plain { background: #1A2538; color: #D8E2F2; border: 1px solid #33445F; }
+        button.plain:hover { background: #253550; border-color: #5A86C8; }
+        button.ghost { background: transparent; color: #B9C8DE; border: 1px solid transparent; }
+        button.ghost:hover { background: #17243A; color: #F3F7FF; border-color: #304667; }
+        card { background: #121A2A; border: 1px solid #263852; border-radius: 14px; padding: 18px; box-shadow: 0 8px 24px #070B14; }
+        card:hover { border-color: #3E5F8D; }
+        chip { background: #18253A; color: #B9CBE5; border: 1px solid #2D4568; border-radius: 999px; }
+        chip:checked { background: #315DA8; color: #FFFFFF; border-color: #6E9DFF; }
+        caption { color: #F0F5FF; font-weight: 600; }
+        label { color: #D6E1F2; }
+        menu-bar { background: #111A2B; border: 1px solid #273956; }
+    """)
+    dss_style_from_sheet(ui)
+    # Use a normal Windows UI face when available; keep DaoMaiUI's built-in
+    # bitmap face as a deterministic fallback on stripped-down hosts.
+    body_font: int = dui_fonts_load_file("C:\\Windows\\Fonts\\segoeui.ttf")
+    strong_font: int = dui_fonts_load_file("C:\\Windows\\Fonts\\segoeuisb.ttf")
+    if body_font > 0:
+        if strong_font <= 0:
+            strong_font = body_font
+        ui.style.set_fonts_px(body_font, strong_font, 14)
+    inp = UiInput()
+    framebuffer = UiFramebuffer()
+    # Local, read-only DaoMaiUI inspector consumed by the ui_snapshot MCP
+    # companion. VM mutations remain in the typed DaoMaiVM MCP bridge.
+    ui_debug = UiInspector(8765, "daomaivm-ui")
+    compatibility_path: str = find_compatibility_backend("x86_64")
+    image_tool_path: str = find_image_tool()
+    native_microvm_path: str = find_native_microvm()
+    native_microvm_alt_path: str = find_native_microvm_alt()
+    native_launch_available: bool = native_microvm_path != "" or native_microvm_alt_path != ""
+    host = HostCapabilities("windows", "x86_64", native_microvm_path != "", native_microvm_alt_path != "", compatibility_path != "", False, False, has_whpx(), False)
+    lan_interfaces = interfaces()
+    lan_interface_index: int = 0
+    manager = VmManager()
+    titles: list[str] = ["Manager"]
+    vm_ids: list[str] = []
+    vm_ports: list[int] = []
+    vm_logs: list[list[str]] = []
+    processes: list[WindowsProcessSession] = []
+    notice: str = ""
+    files = DdlFiles()
+    files.sep = "\\"
+    ddl_files_add_filter(files, "Disk images", "iso;img;qcow2;raw;ipsw")
+    ddl_files_add_filter(files, "All files", "*")
+    kernel_files = DdlFiles()
+    kernel_files.sep = "\\"
+    ddl_files_add_filter(kernel_files, "Kernel and boot images", "img;bin;gz;dtb;tar")
+    ddl_files_add_filter(kernel_files, "Compressed firmware", "lz4")
+    ddl_files_add_filter(kernel_files, "All files", "*")
+    data_folder_files = DdlFiles()
+    data_folder_files.sep = "\\"
+    used_ports: list[int] = []
+    current: int = 0
+    active_panel: str = "overview"
+    console_request_kind: str = ""
+    console_request_status: str = ""
+    vm_filter: str = ""
+    next_vm: int = 1
+    clone_source_index: int = -1
+    clone_cow_requested: bool = False
+    clone_data_size_mb: int = 0
+    pending_vendor_ramdisk_path: str = ""
+    pending_vendor_dtb_path: str = ""
+    pending_android_system_path: str = ""
+    pending_android_system_kind: str = ""
+    pending_android_boot_path: str = ""
+    pending_android_ap_path: str = ""
+    use_pending_android_ap: bool = False
+    sparse_worker_path: str = "work\\daomaivm-android-sparse-worker.exe"
+    if not file_exists(sparse_worker_path):
+        sparse_worker_path = find_program("daomaivm-android-sparse-worker")
+    sparse_conversion_process = WindowsProcessSession("android-sparse-conversion")
+    sparse_conversion_active: bool = False
+    sparse_conversion_target: str = ""
+    ap_worker_path: str = "work\\daomaivm-android-ap-worker.exe"
+    if not file_exists(ap_worker_path):
+        ap_worker_path = find_program("daomaivm-android-ap-worker")
+    ap_extraction_process = WindowsProcessSession("android-ap-extraction")
+    ap_extraction_active: bool = False
+    ap_kernel_target: str = ""
+    ap_initrd_target: str = ""
+    ap_vendor_ramdisk_target: str = ""
+    ap_dtb_target: str = ""
+    workspace_path: str = proc_getenv("DAOMAIVM_WORKSPACE")
+    if workspace_path == "":
+        workspace_path = "work/workspace.json"
+    data_root_path: str = proc_getenv("DAOMAIVM_DATA_ROOT_CONFIG")
+    if data_root_path == "":
+        data_root_path = "work/data-root.txt"
+    data_root_default: str = proc_getenv("DAOMAIVM_DATA_DIR")
+    if data_root_default == "":
+        data_root_default = "work\\data"
+    data_root: str = load_data_root(data_root_path, data_root_default)
+    restored_profiles = load_workspace(workspace_path)
+    restore_index: int = 0
+    while restore_index < len(restored_profiles):
+        restored = restored_profiles[restore_index]
+        manager.register(restored, host, restored.guest, profile_image_kind(restored), False,
+                         compatibility_path == "" and not native_launch_available)
+        # Keep saved profiles visible even when the optional runtime backend
+        # is absent; they can be inspected, edited or removed before install.
+        vm_ids.append(restored.id)
+        restored_port: int = 0
+        if len(restored.forwards) > 0:
+            restored_port = restored.forwards[0].host_port
+            used_ports.append(restored_port)
+        vm_ports.append(restored_port)
+        vm_logs.append([])
+        processes.append(WindowsProcessSession(restored.id))
+        titles.append(restored.name)
+        if restored.id.startswith("vm-") and len(restored.id) > 3:
+            restored_number: int = int(restored.id[3:])
+            if restored_number >= next_vm:
+                next_vm = restored_number + 1
+        restore_index += 1
+    flags: int = DCT_TABS_ADD | DCT_TABS_CLOSABLE | DCT_TABS_MOVABLE | DCT_TABS_CTRL_TAB
+    # Keep the local inspector responsive even when DaoMaiUI has no repaint
+    # scheduled. A bounded wait avoids starving MCP clients while idle.
+    poll_wait: int = 50
+
+    while window.poll(inp, poll_wait):
+        ui.begin_frame(inp)
+        quick_start: bool = False
+        quick_stop: bool = False
+        quick_pause: bool = False
+        quick_resume: bool = False
+        quick_reset: bool = False
+        requested_close_id: str = ""
+        requested_network_id: str = ""
+        requested_network_mode: str = ""
+        requested_network_interface: str = ""
+        requested_data_create_id: str = ""
+        requested_data_resize_id: str = ""
+        requested_data_resize_mb: int = 0
+        requested_clone_id: str = ""
+        requested_clone_size_mb: int = 0
+        requested_clone_cow: bool = False
+        requested_forward_add_id: str = ""
+        requested_forward_protocol: str = ""
+        requested_forward_host_port: int = 0
+        requested_forward_guest_port: int = 0
+        requested_forward_remove_id: str = ""
+        requested_forward_remove_index: int = -1
+        new_iso_path: str = ""
+        new_firmware_path: str = ""
+        new_initrd_path: str = ""
+        new_vendor_ramdisk_path: str = ""
+        new_dtb_path: str = ""
+        auto_boot_path: str = ""
+        auto_ap_selected: bool = False
+        requested_arch: str = ""
+        requested_guest: str = ""
+        requested_network: str = "nat"
+        requested_interface: str = ""
+        # Consume only semantic actions from the authenticated local MCP
+        # bridge. The app validates VM ids here; no arbitrary input injection
+        # reaches DaoMaiUI.
+        ui_action = ui_debug.take_action()
+        if ui_action == "manager":
+            current = 0
+        elif ui_action == "new_vm":
+            requested_arch = "x86_64"
+            requested_guest = "linux"
+        elif ui_action == "extract_nearby_android_ap":
+            if pending_android_ap_path != "" and pending_android_system_path != "" and not ap_extraction_active:
+                use_pending_android_ap = True
+                notice = "Preparing nearby Android AP extraction..."
+            else:
+                notice = "No nearby Android AP is ready to extract"
+        elif ui_action.find("select_vm:") == 0:
+            requested_id = ui_action[10:len(ui_action)]
+            action_index = 0
+            while action_index < len(vm_ids):
+                if vm_ids[action_index] == requested_id:
+                    current = action_index + 1
+                action_index += 1
+        elif ui_action.find("start_vm:") == 0 or ui_action.find("stop_vm:") == 0:
+            action_prefix: str = "start_vm:" if ui_action.find("start_vm:") == 0 else "stop_vm:"
+            requested_id = ui_action[len(action_prefix):len(ui_action)]
+            action_index = 0
+            while action_index < len(vm_ids):
+                if vm_ids[action_index] == requested_id:
+                    current = action_index + 1
+                    if action_prefix == "start_vm:":
+                        quick_start = True
+                    else:
+                        quick_stop = True
+                action_index += 1
+        elif (ui_action.find("pause_vm:") == 0 or
+              ui_action.find("resume_vm:") == 0 or
+              ui_action.find("reset_vm:") == 0):
+            action_prefix: str = "pause_vm:" if ui_action.find("pause_vm:") == 0 else ("resume_vm:" if ui_action.find("resume_vm:") == 0 else "reset_vm:")
+            requested_id = ui_action[len(action_prefix):len(ui_action)]
+            action_index = 0
+            while action_index < len(vm_ids):
+                if vm_ids[action_index] == requested_id:
+                    current = action_index + 1
+                    if action_prefix == "pause_vm:": quick_pause = True
+                    elif action_prefix == "resume_vm:": quick_resume = True
+                    else: quick_reset = True
+                action_index += 1
+        elif ui_action.find("ssh_console_vm:") == 0 or ui_action.find("adb_console_vm:") == 0:
+            is_ssh_console = ui_action.find("ssh_console_vm:") == 0
+            action_prefix = "ssh_console_vm:" if is_ssh_console else "adb_console_vm:"
+            console_parts = ui_action.split(":")
+            requested_id = ui_action[len(action_prefix):len(ui_action)] if is_ssh_console else (console_parts[1] if len(console_parts) >= 2 else "")
+            requested_serial = "" if is_ssh_console or len(console_parts) < 3 else console_parts[2]
+            action_index = 0
+            while action_index < len(vm_ids):
+                if vm_ids[action_index] == requested_id:
+                    current = action_index + 1
+                    active_panel = "console"
+                    context_record = manager.get(requested_id)
+                    try:
+                        if is_ssh_console:
+                            request = prepare_ssh_request(context_record.profile)
+                            console_request_kind = request.kind
+                            console_request_status = request.status
+                            notice = "SSH request prepared; execute it through the authenticated MCP console."
+                        elif requested_serial == "":
+                            console_request_kind = "adb"
+                            console_request_status = "serial-required"
+                            notice = "ADB request needs a serial, for example adb_console_vm:" + requested_id + ":emulator-5554"
+                        else:
+                            request = prepare_adb_request(context_record.profile, requested_serial)
+                            console_request_kind = request.kind
+                            console_request_status = request.status
+                            notice = "ADB request prepared; execute it through the authenticated MCP console."
+                    except Exception as console_error:
+                        console_request_kind = ""
+                        console_request_status = "error"
+                        notice = "Console request unavailable: " + str(console_error)
+                action_index += 1
+        elif (ui_action.find("console_vm:") == 0 or
+              ui_action.find("logs_vm:") == 0 or
+              ui_action.find("close_vm:") == 0):
+            action_prefix = "console_vm:" if ui_action.find("console_vm:") == 0 else ("logs_vm:" if ui_action.find("logs_vm:") == 0 else "close_vm:")
+            requested_id = ui_action[len(action_prefix):len(ui_action)]
+            action_index = 0
+            while action_index < len(vm_ids):
+                if vm_ids[action_index] == requested_id:
+                    current = action_index + 1
+                    if action_prefix == "console_vm:": active_panel = "console"
+                    elif action_prefix == "logs_vm:": active_panel = "logs"
+                    else: requested_close_id = requested_id
+                action_index += 1
+        elif ui_action.find("network_vm:") == 0:
+            network_parts = ui_action.split(":")
+            if len(network_parts) >= 3:
+                requested_network_id = network_parts[1]
+                requested_network_mode = network_parts[2]
+                if len(network_parts) >= 4:
+                    requested_network_interface = network_parts[3]
+                action_index = 0
+                while action_index < len(vm_ids):
+                    if vm_ids[action_index] == requested_network_id: current = action_index + 1
+                    action_index += 1
+        elif ui_action.find("data_create_vm:") == 0:
+            requested_data_create_id = ui_action[15:len(ui_action)]
+            action_index = 0
+            while action_index < len(vm_ids):
+                if vm_ids[action_index] == requested_data_create_id: current = action_index + 1
+                action_index += 1
+        elif ui_action.find("resize_data_vm:") == 0:
+            resize_parts = ui_action.split(":")
+            if len(resize_parts) == 3:
+                requested_data_resize_id = resize_parts[1]
+                try:
+                    requested_data_resize_mb = int(resize_parts[2])
+                    action_index = 0
+                    while action_index < len(vm_ids):
+                        if vm_ids[action_index] == requested_data_resize_id: current = action_index + 1
+                        action_index += 1
+                except Exception:
+                    requested_data_resize_id = ""
+                    notice = "Invalid data resize action"
+        elif ui_action.find("clone_vm:") == 0:
+            clone_parts = ui_action.split(":")
+            if len(clone_parts) >= 2:
+                requested_clone_id = clone_parts[1]
+                if len(clone_parts) >= 3:
+                    try:
+                        requested_clone_size_mb = int(clone_parts[2])
+                    except Exception:
+                        requested_clone_id = ""
+                        notice = "Invalid clone size action"
+                if len(clone_parts) >= 4: requested_clone_cow = clone_parts[3] == "cow"
+                action_index = 0
+                while action_index < len(vm_ids):
+                    if vm_ids[action_index] == requested_clone_id: current = action_index + 1
+                    action_index += 1
+        elif ui_action.find("forward_add_vm:") == 0:
+            forward_parts = ui_action.split(":")
+            if len(forward_parts) == 5:
+                requested_forward_add_id = forward_parts[1]
+                requested_forward_protocol = forward_parts[2]
+                try:
+                    requested_forward_host_port = int(forward_parts[3])
+                    requested_forward_guest_port = int(forward_parts[4])
+                    action_index = 0
+                    while action_index < len(vm_ids):
+                        if vm_ids[action_index] == requested_forward_add_id: current = action_index + 1
+                        action_index += 1
+                except Exception:
+                    requested_forward_add_id = ""
+                    notice = "Invalid port-forward action"
+        elif ui_action.find("forward_remove_vm:") == 0:
+            forward_parts = ui_action.split(":")
+            if len(forward_parts) == 3:
+                requested_forward_remove_id = forward_parts[1]
+                try:
+                    requested_forward_remove_index = int(forward_parts[2])
+                    action_index = 0
+                    while action_index < len(vm_ids):
+                        if vm_ids[action_index] == requested_forward_remove_id: current = action_index + 1
+                        action_index += 1
+                except Exception:
+                    requested_forward_remove_id = ""
+                    notice = "Invalid port-forward removal action"
+        # Sparse conversion is deliberately a child process. Pump it once per
+        # UI frame so large images never block DaoMaiUI's event loop.
+        if sparse_conversion_active:
+            conversion_event = sparse_conversion_process.pump(0)
+            if conversion_event.kind == "stopped":
+                sparse_conversion_active = False
+                if file_exists(sparse_conversion_target):
+                    pending_android_system_path = sparse_conversion_target
+                    pending_android_system_kind = "raw"
+                    new_iso_path = sparse_conversion_target
+                    requested_arch = "aarch64"
+                    requested_guest = "android"
+                    auto_boot_path = pending_android_boot_path
+                    pending_android_boot_path = ""
+                    notice = "Android sparse image conversion complete"
+                else:
+                    pending_android_system_path = ""
+                    pending_android_system_kind = ""
+                    pending_android_ap_path = ""
+                    notice = "Android sparse image worker produced no output"
+            elif conversion_event.kind == "error":
+                sparse_conversion_active = False
+                pending_android_system_path = ""
+                pending_android_system_kind = ""
+                pending_android_boot_path = ""
+                pending_android_ap_path = ""
+                notice = "Android sparse image conversion failed: " + conversion_event.error
+        # AP import also runs outside the UI thread. The worker produces the
+        # parsed kernel, initrd, vendor ramdisk and DTB in one atomic-ish step.
+        if ap_extraction_active:
+            ap_event = ap_extraction_process.pump(0)
+            if ap_event.kind == "stopped":
+                ap_extraction_active = False
+                if (file_exists(ap_kernel_target) and file_exists(ap_initrd_target) and
+                        file_exists(ap_vendor_ramdisk_target) and file_exists(ap_dtb_target)):
+                    new_iso_path = pending_android_system_path
+                    new_firmware_path = ap_kernel_target
+                    new_initrd_path = ap_initrd_target
+                    new_vendor_ramdisk_path = ap_vendor_ramdisk_target
+                    new_dtb_path = ap_dtb_target
+                    requested_arch = "aarch64"
+                    requested_guest = "android"
+                    notice = "Android AP boot artifacts extracted"
+                    pending_android_ap_path = ""
+                else:
+                    notice = "Android AP worker produced incomplete boot artifacts"
+            elif ap_event.kind == "error":
+                ap_extraction_active = False
+                pending_android_ap_path = ""
+                notice = "Android AP extraction failed: " + ap_event.error
+        # Web-like desktop chrome: brand/header, fast actions and a compact
+        # status area. The menu bar below remains the complete keyboard path.
+        dct_row_begin(ui, "app-header", "")
+        dk_label(ui, "DaoMaiVM  ", 20, True, ui.style.col_label)
+        dk_label(ui, "VM Workspace", 13, False, ui.style.col_text_dim)
+        dct_spring(ui, 1)
+        if sparse_conversion_active:
+            dk_chip(ui, "Importing Android image…", True, ui.style.col_accent, "")
+            if dk_button(ui, "Cancel import", DK_BTN_PLAIN, ""):
+                sparse_conversion_process.stop()
+                sparse_conversion_active = False
+                if sparse_conversion_target != "" and file_exists(sparse_conversion_target):
+                    remove_file(sparse_conversion_target)
+                sparse_conversion_target = ""
+                pending_android_system_path = ""
+                pending_android_system_kind = ""
+                pending_android_boot_path = ""
+                pending_android_ap_path = ""
+                notice = "Android image import cancelled"
+        if ap_extraction_active:
+            dk_chip(ui, "Extracting Android AP…", True, ui.style.col_accent, "")
+            if dk_button(ui, "Cancel AP import", DK_BTN_PLAIN, ""):
+                ap_extraction_process.stop()
+                ap_extraction_active = False
+                ap_kernel_target = ""
+                ap_initrd_target = ""
+                ap_vendor_ramdisk_target = ""
+                ap_dtb_target = ""
+                notice = "Android AP import cancelled"
+        if dk_button_icon(ui, "new-vm##header", DK_BTN_GHOST, DK_ICON_PLUS, ""):
+            requested_arch = "x86_64"
+            requested_guest = "linux"
+        if dk_button_icon(ui, "search##header", DK_BTN_GHOST, DK_ICON_SEARCH, ""):
+            notice = "Search is ready for the VM list."
+        if dk_button_icon(ui, "settings##header", DK_BTN_GHOST, DK_ICON_GEAR, ""):
+            notice = "Workspace settings are available from the data-folder action."
+        dct_row_end(ui)
+        dct_row_begin(ui, "workspace-summary", "")
+        dk_chip(ui, "Manager", current == 0, ui.style.col_accent, "")
+        dk_chip(ui, str(len(vm_ids)) + " VM(s)", False, ui.style.col_text_dim, "")
+        dk_chip(ui, "LAN " + ("ready" if len(lan_interfaces) > 0 else "unavailable"), False,
+                ui.style.col_ok if len(lan_interfaces) > 0 else ui.style.col_text_dim, "")
+        dct_spring(ui, 1)
+        dk_label(ui, "Data  " + data_root, 12, False, ui.style.col_text_dim)
+        dct_row_end(ui)
+        dct_menu_bar_begin(ui, "main-menu", "")
+        if dct_menu_begin(ui, "&File"):
+            if dct_menu_item(ui, "&Open ISO/IMG", "Ctrl+O", 0, True):
+                ddl_files_open(ui, "image-files", files, DDL_FMODE_OPEN, ".", "", False)
+            if dct_menu_item(ui, "Open &Kernel/Boot image", "", 0, True):
+                ddl_files_open(ui, "kernel-files", kernel_files, DDL_FMODE_OPEN, ".", "", False)
+            if dct_menu_item(ui, "&New VM", "Ctrl+N", 0, True):
+                requested_arch = "x86_64"
+                requested_guest = "linux"
+            if dct_menu_item(ui, "New Android VM", "", 0, True):
+                requested_arch = "x86_64"
+                requested_guest = "android"
+            if dct_menu_item(ui, "New Android ARM64 VM", "", 0, True):
+                requested_arch = "aarch64"
+                requested_guest = "android"
+            if dct_menu_item(ui, "New Android ARMv7 VM", "", 0, True):
+                requested_arch = "armv7"
+                requested_guest = "android"
+            if dct_menu_item(ui, "New ARMv6 board VM", "", 0, True):
+                requested_arch = "armv6"
+                requested_guest = "linux"
+            if dct_menu_item(ui, "New ARM32 v7 board VM", "", 0, True):
+                requested_arch = "armv7"
+                requested_guest = "linux"
+            if dct_menu_item(ui, "New ARM64 v8 board VM", "", 0, True):
+                requested_arch = "aarch64"
+                requested_guest = "linux"
+            if dct_menu_item(ui, "New x86 32-bit VM", "", 0, True):
+                requested_arch = "x86"
+                requested_guest = "linux"
+            if dct_menu_item(ui, "New MIPS VM", "", 0, True):
+                requested_arch = "mips"
+                requested_guest = "linux"
+            if dct_menu_item(ui, "New MIPS64 VM", "", 0, True):
+                requested_arch = "mips64"
+                requested_guest = "linux"
+            if dct_menu_item(ui, "New PPC64 VM", "", 0, True):
+                requested_arch = "ppc64"
+                requested_guest = "linux"
+            if dct_menu_item(ui, "New SPARC64 VM", "", 0, True):
+                requested_arch = "sparc64"
+                requested_guest = "linux"
+            if dct_menu_item(ui, "New Windows VM", "", 0, True):
+                requested_arch = "x86_64"
+                requested_guest = "windows"
+            if dct_menu_item(ui, "New macOS VM", "", 0, True):
+                requested_arch = "aarch64"
+                requested_guest = "macos"
+            if dct_menu_item(ui, "New LAN VM", "", 0, len(lan_interfaces) > 0):
+                requested_arch = "x86_64"
+                requested_guest = "linux"
+                requested_network = "lan"
+                requested_interface = lan_interfaces[lan_interface_index].name
+            if dct_menu_item(ui, "New &ARM64 VM", "", 0, True):
+                requested_arch = "aarch64"
+            if dct_menu_item(ui, "New &RISC-V VM", "", 0, True):
+                requested_arch = "riscv64"
+            if dct_menu_item(ui, "New RISC-V32 VM", "", 0, True):
+                requested_arch = "riscv32"
+            dct_menu_separator(ui)
+            if dct_menu_item(ui, "E&xit", "Alt+F4", 0, True):
+                stop_all_processes(processes)
+                sparse_conversion_process.stop()
+                if sparse_conversion_target != "" and file_exists(sparse_conversion_target):
+                    remove_file(sparse_conversion_target)
+                window.close()
+                return
+            dct_menu_end(ui)
+        if dct_menu_begin(ui, "&VM"):
+            if dct_menu_item(ui, "&Start", "F5", 0, current > 0 and
+                             (compatibility_path != "" or native_launch_available)):
+                if current > 0:
+                    quick_start = True
+            if dct_menu_item(ui, "S&top", "Shift+F5", 0, current > 0):
+                if current > 0:
+                    quick_stop = True
+            if dct_menu_item(ui, "&Pause", "", 0, current > 0):
+                if current > 0:
+                    active_record = manager.get(vm_ids[current - 1])
+                    result = qmp_action(active_record.profile.qmp_path, "stop", next_vm)
+                    if result == "return" and active_record.session.state == "running":
+                        manager.process_paused(vm_ids[current - 1])
+                    notice = "Pause request: " + result
+            if dct_menu_item(ui, "&Reset", "", 0, current > 0):
+                if current > 0:
+                    notice = "Reset request: " + qmp_action(manager.get(vm_ids[current - 1]).profile.qmp_path, "system_reset", next_vm + 1)
+            dct_menu_separator(ui)
+            if dct_menu_item(ui, "Open &SSH console", "", 0, current > 0):
+                active_panel = "console"
+                notice = "SSH console panel opened for the selected VM."
+            if dct_menu_item(ui, "Open &ADB console", "", 0, current > 0):
+                active_panel = "console"
+                notice = "ADB console panel opened for the selected Android VM."
+            dct_menu_end(ui)
+        if dct_menu_begin(ui, "&View"):
+            if dct_menu_item(ui, "&Manager", "Ctrl+1", 0, True):
+                current = 0
+            if dct_menu_item(ui, "&Console", "Ctrl+2", 0, current > 0):
+                active_panel = "console"
+                notice = "Console panel opened."
+            if dct_menu_item(ui, "&Logs", "Ctrl+3", 0, current > 0):
+                active_panel = "logs"
+                notice = "Logs panel opened."
+            dct_menu_end(ui)
+        if dct_menu_begin(ui, "&Help"):
+            if dct_menu_item(ui, "Backend diagnostics", "", 0, True):
+                notice = "Backend resolution uses native VMMs first and a compatibility fallback when needed."
+            if dct_menu_item(ui, "Keyboard shortcuts", "", 0, True):
+                notice = "Ctrl+Tab switches tabs; F5 starts; Shift+F5 stops."
+            dct_menu_end(ui)
+        dct_menu_bar_end(ui)
+        if dcl_push_button(ui, "Open ISO/IMG", 0, False):
+            ddl_files_open(ui, "image-files", files, DDL_FMODE_OPEN, ".", "", False)
+        if dcl_push_button(ui, "Open Kernel/Boot", 0, False):
+            ddl_files_open(ui, "kernel-files", kernel_files, DDL_FMODE_OPEN, ".", "", False)
+        file_result: int = ddl_file_open(ui, "image-files", files, "Open ISO/IMG")
+        kernel_result: int = ddl_file_open(ui, "kernel-files", kernel_files, "Open Kernel/Boot image")
+        data_folder_result: int = ddl_folder(ui, "data-folder", data_folder_files, "Choose VM data folder")
+        file_request: int = ddl_files_take_request(files)
+        if file_request == DDL_FREQ_GO or file_request == DDL_FREQ_UP or file_request == DDL_FREQ_REFRESH:
+            if not populate_file_dialog(files, files.req_path):
+                notice = "Cannot read folder: " + files.req_path
+        kernel_request: int = ddl_files_take_request(kernel_files)
+        if kernel_request == DDL_FREQ_GO or kernel_request == DDL_FREQ_UP or kernel_request == DDL_FREQ_REFRESH:
+            if not populate_file_dialog(kernel_files, kernel_files.req_path):
+                notice = "Cannot read kernel folder: " + kernel_files.req_path
+        data_folder_request: int = ddl_files_take_request(data_folder_files)
+        if data_folder_request == DDL_FREQ_GO or data_folder_request == DDL_FREQ_UP or data_folder_request == DDL_FREQ_REFRESH:
+            if not populate_file_dialog(data_folder_files, data_folder_files.req_path):
+                notice = "Cannot read data folder: " + data_folder_files.req_path
+        if data_folder_result == DDL_BTN_OK and len(data_folder_files.results) > 0:
+            try:
+                data_root = data_folder_files.results[0]
+                save_data_root(data_root_path, data_root)
+                notice = "VM data folder: " + data_root
+            except ValueError as settings_error:
+                notice = "Data folder was not saved: " + str(settings_error)
+        if use_pending_android_ap and pending_android_ap_path != "" and pending_android_system_path != "":
+            new_iso_path = pending_android_ap_path
+            auto_ap_selected = True
+            use_pending_android_ap = False
+        if ((file_result == DDL_BTN_OK and len(files.results) > 0) or auto_ap_selected):
+            if not auto_ap_selected:
+                new_iso_path = files.results[0]
+            if new_iso_path.endswith(".ipsw"):
+                requested_arch = "aarch64"
+                requested_guest = "macos"
+                pending_android_system_path = ""
+                pending_android_system_kind = ""
+                notice = "macOS restore image selected; a native Apple Silicon host backend is required to start it"
+            elif new_iso_path.endswith("\\system.img") or new_iso_path.endswith("/system.img"):
+                requested_arch = "aarch64"
+                requested_guest = "android"
+                selected_system_path: str = new_iso_path
+                image_kind = classify_android_system_image(selected_system_path)
+                if image_kind == "sparse":
+                    converted_system_path: str = "work\\android\\system-vm-" + str(next_vm) + ".raw.img"
+                    pending_android_boot_path = find_android_boot_companion(selected_system_path)
+                    if file_exists(converted_system_path):
+                        new_iso_path = converted_system_path
+                        image_kind = "raw"
+                        notice = "Android sparse raw image found; validating boot bundle"
+                    elif sparse_worker_path == "":
+                        new_iso_path = ""
+                        requested_arch = ""
+                        requested_guest = ""
+                        pending_android_system_path = ""
+                        pending_android_system_kind = ""
+                        pending_android_boot_path = ""
+                        notice = "Android sparse worker is unavailable; no VM was created"
+                    else:
+                        try:
+                            worker_plan = VmLaunchPlan(sparse_worker_path,
+                                                       [selected_system_path, converted_system_path])
+                            worker_event = sparse_conversion_process.start_plan(worker_plan, 65536)
+                            if worker_event.kind != "running":
+                                raise ValueError(worker_event.error)
+                            sparse_conversion_active = True
+                            sparse_conversion_target = converted_system_path
+                            new_iso_path = ""
+                            requested_arch = ""
+                            requested_guest = ""
+                            pending_android_system_path = ""
+                            pending_android_system_kind = "sparse-converting"
+                            notice = "Converting Android sparse image in background..."
+                        except Exception as conversion_error:
+                            new_iso_path = ""
+                            requested_arch = ""
+                            requested_guest = ""
+                            pending_android_system_path = ""
+                            pending_android_system_kind = ""
+                            pending_android_boot_path = ""
+                            notice = "Android sparse worker could not start: " + str(conversion_error)
+                if image_kind == "sparse":
+                    # The worker owns the source; do not let the frame below
+                    # register a half-created profile.
+                    image_kind = "sparse-converting"
+                pending_android_system_path = new_iso_path
+                pending_android_system_kind = image_kind
+                if image_kind == "raw-ext4":
+                    notice = "Android raw ext4 system partition selected; choose matching boot/vendor images before starting"
+                elif image_kind == "sparse":
+                    notice = "Android sparse system image conversion failed; no VM was created"
+                auto_boot_path = find_android_boot_companion(new_iso_path)
+                if auto_boot_path != "":
+                    pending_android_ap_path = ""
+                    notice = "Android system image selected; matching boot image found automatically"
+                else:
+                    auto_ap_path: str = find_android_ap_companion(new_iso_path)
+                    if auto_ap_path != "":
+                        pending_android_ap_path = auto_ap_path
+                        notice = "Android system image imported; matching AP archive found — choose it to extract boot files"
+                    else:
+                        notice = "Android system image imported; boot.img or kernel is still required"
+            elif new_iso_path.endswith(".tar"):
+                # An Android AP archive is a boot-artifact source, not a disk.
+                # It is accepted only after a system.img has been selected.
+                if pending_android_system_path == "":
+                    kernel_result = -1
+                    notice = "Choose Android system.img before selecting an AP tar"
+                elif ap_worker_path == "":
+                    kernel_result = -1
+                    notice = "Android AP worker is unavailable"
+                else:
+                    ap_kernel_target = "work\\boot\\vm-" + str(next_vm) + "-kernel.bin"
+                    ap_initrd_target = "work\\boot\\vm-" + str(next_vm) + "-ramdisk.img"
+                    ap_vendor_ramdisk_target = "work\\boot\\vm-" + str(next_vm) + "-vendor-ramdisk.img"
+                    ap_dtb_target = "work\\boot\\vm-" + str(next_vm) + "-vendor.dtb"
+                    ap_temp_root: str = "work\\boot\\vm-" + str(next_vm) + "-ap"
+                    ap_plan = VmLaunchPlan(ap_worker_path,
+                                           [new_iso_path, ap_kernel_target, ap_initrd_target,
+                                            ap_vendor_ramdisk_target, ap_dtb_target, ap_temp_root])
+                    ap_event = ap_extraction_process.start_plan(ap_plan, 262144)
+                    if ap_event.kind != "running":
+                        kernel_result = -1
+                        notice = "Android AP worker could not start: " + ap_event.error
+                    else:
+                        ap_extraction_active = True
+                        kernel_result = -1
+                        new_iso_path = pending_android_system_path
+                        requested_arch = "aarch64"
+                        requested_guest = "android"
+                        notice = "Extracting Android boot artifacts in background..."
+            else:
+                pending_android_system_path = ""
+                pending_android_system_kind = ""
+        # The two native file dialogs can complete on different frames. Keep
+        # the selected system partition when its boot image is chosen later.
+        if (kernel_result == DDL_BTN_OK and len(kernel_files.results) > 0 and
+                pending_android_system_path != ""):
+            new_iso_path = pending_android_system_path
+            requested_arch = "aarch64"
+            requested_guest = "android"
+        if ((kernel_result == DDL_BTN_OK and len(kernel_files.results) > 0) or
+                auto_boot_path != ""):
+            selected_boot_path: str = auto_boot_path
+            if kernel_result == DDL_BTN_OK and len(kernel_files.results) > 0:
+                selected_boot_path = kernel_files.results[0]
+            selected_is_vendor: bool = selected_boot_path.find("vendor_boot") >= 0 or selected_boot_path.find("vendor-boot") >= 0
+            try:
+                if selected_boot_path.endswith(".lz4"):
+                    unpacked_suffix: str = "-vendor-boot.img" if selected_is_vendor else "-boot.img"
+                    unpacked_path: str = "work\\boot\\vm-" + str(next_vm) + unpacked_suffix
+                    if not file_exists(unpacked_path):
+                        decompress_firmware_lz4(selected_boot_path, unpacked_path)
+                    selected_boot_path = unpacked_path
+                if selected_is_vendor:
+                    vendor_ramdisk: str = "work\\boot\\vm-" + str(next_vm) + "-vendor-ramdisk.img"
+                    vendor_dtb: str = "work\\boot\\vm-" + str(next_vm) + "-vendor.dtb"
+                    if not file_exists(vendor_ramdisk) or not file_exists(vendor_dtb):
+                        extract_vendor_boot_v3(selected_boot_path, vendor_ramdisk, vendor_dtb)
+                    pending_vendor_ramdisk_path = vendor_ramdisk
+                    pending_vendor_dtb_path = vendor_dtb
+                    notice = "Vendor boot unpacked; now choose the matching boot image"
+                else:
+                    extracted_kernel: str = "work\\boot\\vm-" + str(next_vm) + "-kernel.bin"
+                    extracted_ramdisk: str = "work\\boot\\vm-" + str(next_vm) + "-ramdisk.img"
+                    if not file_exists(extracted_kernel) or not file_exists(extracted_ramdisk):
+                        extract_android_boot(selected_boot_path, extracted_kernel, extracted_ramdisk)
+                    new_firmware_path = extracted_kernel
+                    new_initrd_path = extracted_ramdisk
+                    if pending_vendor_ramdisk_path != "":
+                        merged_ramdisk: str = "work\\boot\\vm-" + str(next_vm) + "-merged-ramdisk.img"
+                        if not file_exists(merged_ramdisk):
+                            merge_android_ramdisks(pending_vendor_ramdisk_path, extracted_ramdisk, merged_ramdisk)
+                        new_initrd_path = merged_ramdisk
+                        new_vendor_ramdisk_path = pending_vendor_ramdisk_path
+                        new_dtb_path = pending_vendor_dtb_path
+                        pending_vendor_ramdisk_path = ""
+                        pending_vendor_dtb_path = ""
+                        notice = "Android boot and vendor ramdisk merged"
+                    else:
+                        notice = "Android boot container unpacked into kernel and ramdisk"
+            except Exception:
+                if selected_is_vendor:
+                    notice = "Vendor boot could not be parsed; no VM was created"
+                else:
+                    new_firmware_path = selected_boot_path
+        flags = DCT_TABS_ADD | DCT_TABS_CLOSABLE | DCT_TABS_MOVABLE | DCT_TABS_CTRL_TAB | DCT_TABS_MENU
+        current = dct_tab_bar(ui, "workspace-tabs", titles, [], [], current, flags, "")
+        added: bool = dct_tab_added(ui)
+        closed: int = dct_tab_closed(ui)
+        moved_from: int = dct_tab_moved_from(ui)
+        moved_to: int = dct_tab_moved_to(ui)
+        # DaoMaiUI owns only the visible title order. Keep every VM-side
+        # parallel array in the same order after a drag, otherwise a later
+        # Start/Stop action could target the wrong guest.
+        if moved_from >= 0 and moved_to >= 0 and moved_from < len(titles) and moved_to < len(titles) and moved_from != moved_to:
+            if moved_from == 0 or moved_to == 0:
+                # Keep the Manager tab pinned at index zero. DaoMaiUI has no
+                # per-tab movable flag, so reject this special drag by leaving
+                # the application-owned order untouched. Swapping only titles
+                # would rename the Manager and desynchronise the VM arrays.
+                if moved_from == 0:
+                    current = 0
+                else:
+                    current = moved_from
+            elif moved_from >= 1 and moved_to >= 1:
+                moved_title = titles[moved_from]
+                titles[moved_from] = titles[moved_to]
+                titles[moved_to] = moved_title
+                from_vm: int = moved_from - 1
+                to_vm: int = moved_to - 1
+                moved_id: str = vm_ids[from_vm]
+                vm_ids[from_vm] = vm_ids[to_vm]
+                vm_ids[to_vm] = moved_id
+                moved_port: int = vm_ports[from_vm]
+                vm_ports[from_vm] = vm_ports[to_vm]
+                vm_ports[to_vm] = moved_port
+                moved_log: list[str] = vm_logs[from_vm]
+                vm_logs[from_vm] = vm_logs[to_vm]
+                vm_logs[to_vm] = moved_log
+                moved_process: WindowsProcessSession = processes[from_vm]
+                processes[from_vm] = processes[to_vm]
+                processes[to_vm] = moved_process
+                if current == moved_from:
+                    current = moved_to
+                elif current == moved_to:
+                    current = moved_from
+        android_image_pending: bool = (requested_guest == "android" and
+                                       pending_android_system_path != "")
+        android_image_ready: bool = True
+        if android_image_pending:
+            android_image_ready = android_system_boot_ready(
+                pending_android_system_kind, new_firmware_path)
+            if not android_image_ready:
+                if pending_android_system_kind == "sparse":
+                    notice = "Android sparse system image imported; convert it to raw before creating a VM"
+                else:
+                    notice = "Android system image imported; choose a matching boot image or kernel before creating a VM"
+        if ((added or new_iso_path != "" or new_firmware_path != "" or requested_arch != "") and
+                android_image_ready and not sparse_conversion_active and
+                pending_android_system_kind != "sparse-converting"):
+            vm_id: str = "vm-" + str(next_vm)
+            ssh_port: int = first_free_port(used_ports, 22022)
+            used_ports.append(ssh_port)
+            vm_ports.append(ssh_port)
+            vm_logs.append([])
+            selected_arch: str = requested_arch
+            if selected_arch == "":
+                selected_arch = "x86_64"
+            selected_guest: str = requested_guest
+            if selected_guest == "":
+                selected_guest = "linux"
+            selected_machine: str = "q35"
+            if selected_arch == "aarch64" or selected_arch == "armv6" or selected_arch == "armv7" or selected_arch == "riscv64" or selected_arch == "riscv32" or selected_arch == "mips" or selected_arch == "mips64" or selected_arch == "ppc64" or selected_arch == "sparc64":
+                selected_machine = "virt"
+            profile = VmProfile(vm_id, "VM " + str(next_vm), selected_arch, selected_machine, 1024, 2,
+                                new_iso_path, "", "qcow2", new_firmware_path, "nat",
+                                "work/vm-" + str(next_vm) + ".qmp", "", 
+                                [PortForward("tcp", "127.0.0.1", ssh_port, 22)], selected_guest,
+                                requested_interface if requested_network == "lan" else "")
+            profile.initrd_path = new_initrd_path
+            profile.vendor_ramdisk_path = new_vendor_ramdisk_path
+            profile.dtb_path = new_dtb_path
+            if selected_guest == "android" and new_iso_path.endswith(".img"):
+                profile.iso_path = ""
+                profile.system_image_path = new_iso_path
+                profile.data_path = data_root + "\\" + vm_id + ".img"
+                profile.data_size_mb = 4096
+                profile.data_format = "raw"
+            profile.network_mode = requested_network
+            vm_ids.append(vm_id)
+            processes.append(WindowsProcessSession(vm_id))
+            titles.append(profile.name)
+            manager.register(profile, host, profile.guest, profile_image_kind(profile), False,
+                             compatibility_path == "" and not native_launch_available)
+            save_workspace(workspace_path, manager)
+            if compatibility_path == "":
+                notice = vm_id + ": no compatible hypervisor backend was found"
+            current = len(titles) - 1
+            next_vm += 1
+            # A pending Android import belongs to this newly-created profile.
+            # Clear it now so a later ordinary VM or AP archive cannot reuse
+            # the previous system/boot selection accidentally.
+            pending_android_system_path = ""
+            pending_android_system_kind = ""
+            pending_android_boot_path = ""
+            pending_vendor_ramdisk_path = ""
+            pending_vendor_dtb_path = ""
+        if requested_close_id != "":
+            close_index: int = 0
+            while close_index < len(vm_ids):
+                if vm_ids[close_index] == requested_close_id:
+                    closed = close_index + 1
+                close_index += 1
+
+        if closed > 0 and len(titles) > 1:
+            closed_vm_id: str = vm_ids[closed - 1]
+            release_port(used_ports, vm_ports[closed - 1])
+            processes[closed - 1].stop()
+            # Offline profiles remain registered with an unsupported
+            # resolution; closing those tabs must still release every resource.
+            if manager.get(closed_vm_id).session.state != "stopped":
+                manager.process_stopped(closed_vm_id)
+            manager.unregister(closed_vm_id)
+            save_workspace(workspace_path, manager)
+            titles.pop(closed)
+            vm_ids.pop(closed - 1)
+            vm_ports.pop(closed - 1)
+            vm_logs.pop(closed - 1)
+            processes.pop(closed - 1)
+            if current >= len(titles):
+                current = len(titles) - 1
+
+        # Semantic MCP actions use the same typed state transitions as the
+        # visible context menu. They are handled once per frame and never
+        # synthesize clicks or backend command strings.
+        if current > 0 and current <= len(vm_ids):
+            action_vm_id = vm_ids[current - 1]
+            action_record = manager.get(action_vm_id)
+            if quick_pause:
+                action_result = qmp_action(action_record.profile.qmp_path, "stop", next_vm + 20)
+                if action_result == "return" and action_record.session.state == "running": manager.process_paused(action_vm_id)
+                notice = "Pause request: " + action_result
+            if quick_resume:
+                action_result = qmp_action(action_record.profile.qmp_path, "cont", next_vm + 21)
+                if action_result == "return" and action_record.session.state == "paused": manager.process_resumed(action_vm_id)
+                notice = "Resume request: " + action_result
+            if quick_reset:
+                notice = "Reset request: " + qmp_action(action_record.profile.qmp_path, "system_reset", next_vm + 22)
+            if requested_data_create_id == action_vm_id:
+                try:
+                    if action_record.session.state != "stopped": raise ValueError("stop the VM before creating data")
+                    create_data_disk(VmStorageSpec(action_record.profile.system_image_path,
+                                                   action_record.profile.data_path,
+                                                   action_record.profile.data_size_mb))
+                    save_workspace(workspace_path, manager)
+                    notice = "Data disk created"
+                except Exception as data_error:
+                    notice = "Data create failed: " + str(data_error)
+            if requested_data_resize_id == action_vm_id:
+                try:
+                    if action_record.session.state != "stopped": raise ValueError("stop the VM before resizing data")
+                    if requested_data_resize_mb < 128: raise ValueError("data size is too small")
+                    if action_record.profile.data_format == "raw":
+                        resize_data_disk(action_record.profile.data_path, requested_data_resize_mb)
+                    elif action_record.profile.data_format == "qcow2" and image_tool_path != "":
+                        resize_cow_overlay(image_tool_path, action_record.profile.data_path,
+                                           action_record.profile.data_size_mb, requested_data_resize_mb)
+                    else:
+                        raise ValueError("no supported image resize adapter")
+                    action_record.profile.data_size_mb = requested_data_resize_mb
+                    save_workspace(workspace_path, manager)
+                    notice = "Data disk resized to " + str(requested_data_resize_mb) + " MB"
+                except Exception as data_error:
+                    notice = "Data resize failed: " + str(data_error)
+            if requested_network_id == action_vm_id:
+                try:
+                    if requested_network_mode != "nat" and requested_network_mode != "none" and requested_network_mode != "lan":
+                        raise ValueError("invalid network mode")
+                    if action_record.session.state != "stopped": raise ValueError("stop the VM before changing its network")
+                    if requested_network_mode == "lan":
+                        valid_interface = False
+                        for lan_item in lan_interfaces:
+                            if lan_item.name == requested_network_interface: valid_interface = True
+                        if not valid_interface: raise ValueError("LAN interface is not available")
+                        action_record.profile.network_interface = requested_network_interface
+                    else:
+                        action_record.profile.network_interface = ""
+                    action_record.profile.network_mode = requested_network_mode
+                    save_workspace(workspace_path, manager)
+                    notice = "Network set: " + requested_network_mode
+                except Exception as network_error:
+                    notice = "Network change failed: " + str(network_error)
+            if requested_forward_add_id == action_vm_id:
+                forward_added: bool = False
+                try:
+                    if action_record.session.state != "stopped": raise ValueError("stop the VM before changing port forwards")
+                    if requested_forward_protocol != "tcp" and requested_forward_protocol != "udp": raise ValueError("forward protocol must be tcp or udp")
+                    validate_port(requested_forward_host_port)
+                    validate_port(requested_forward_guest_port)
+                    for candidate in manager.records:
+                        for existing_forward in candidate.profile.forwards:
+                            if (existing_forward.protocol == requested_forward_protocol and
+                                    existing_forward.host_port == requested_forward_host_port and
+                                    existing_forward.host_address == "127.0.0.1"):
+                                raise ValueError("host port is already assigned")
+                    action_record.profile.forwards.append(PortForward(
+                        requested_forward_protocol, "127.0.0.1",
+                        requested_forward_host_port, requested_forward_guest_port))
+                    forward_added = True
+                    save_workspace(workspace_path, manager)
+                    notice = "Forward added: 127.0.0.1:" + str(requested_forward_host_port) + " -> guest:" + str(requested_forward_guest_port)
+                except Exception as forward_error:
+                    if forward_added and len(action_record.profile.forwards) > 0:
+                        action_record.profile.forwards.pop()
+                    notice = "Forward add failed: " + str(forward_error)
+            if requested_forward_remove_id == action_vm_id:
+                removed_forward: PortForward = None
+                try:
+                    if action_record.session.state != "stopped": raise ValueError("stop the VM before changing port forwards")
+                    if requested_forward_remove_index < 0 or requested_forward_remove_index >= len(action_record.profile.forwards): raise ValueError("forward index is out of range")
+                    removed_forward = action_record.profile.forwards.pop(requested_forward_remove_index)
+                    save_workspace(workspace_path, manager)
+                    notice = "Forward removed: " + str(requested_forward_remove_index)
+                except Exception as forward_error:
+                    if removed_forward is not None:
+                        action_record.profile.forwards.insert(requested_forward_remove_index, removed_forward)
+                    notice = "Forward remove failed: " + str(forward_error)
+            if requested_clone_id != "":
+                clone_index: int = 0
+                while clone_index < len(vm_ids):
+                    if vm_ids[clone_index] == requested_clone_id:
+                        clone_source_index = clone_index
+                        clone_cow_requested = requested_clone_cow
+                        clone_data_size_mb = requested_clone_size_mb
+                    clone_index += 1
+
+        if clone_source_index >= 0 and clone_source_index < len(vm_ids):
+            source = manager.get(vm_ids[clone_source_index])
+            clone_number: int = next_vm
+            clone_id: str = "vm-" + str(clone_number)
+            clone_port: int = first_free_port(used_ports, 22022)
+            try:
+                if source.session.state != "stopped":
+                    raise ValueError("stop the source VM before cloning")
+                clone_cow: bool = (clone_cow_requested and image_tool_path != "" and
+                                   source.profile.data_path != "" and
+                                   source.resolution.backend == "compatibility")
+                clone_data_path: str = default_data_disk_path(data_root, clone_id, "raw")
+                if clone_cow:
+                    clone_data_path = default_data_disk_path(data_root, clone_id, "qcow2")
+                clone_profile = clone_vm_profile(source.profile, clone_id,
+                    source.profile.name + " clone",
+                    clone_data_path,
+                    "work/" + clone_id + ".qmp", source.profile.data_size_mb,
+                    clone_port, "work/" + clone_id + ".serial")
+                if clone_data_size_mb > 0:
+                    clone_profile.data_size_mb = clone_data_size_mb
+                if source.profile.data_path != "" and file_exists(source.profile.data_path):
+                    if clone_cow:
+                        create_cow_overlay(image_tool_path, source.profile.data_path,
+                                           clone_profile.data_path,
+                                           clone_profile.data_size_mb,
+                                           source.profile.data_format)
+                        clone_profile.data_format = "qcow2"
+                    else:
+                        clone_data_disk(source.profile.data_path, clone_profile.data_path,
+                                        clone_profile.data_size_mb)
+                elif clone_profile.system_image_path != "" and clone_profile.data_size_mb > 0:
+                    create_data_disk(VmStorageSpec(clone_profile.system_image_path,
+                                                    clone_profile.data_path,
+                                                    clone_profile.data_size_mb))
+                manager.register(clone_profile, host, clone_profile.guest,
+                                 profile_image_kind(clone_profile), False,
+                                 compatibility_path == "" and not native_launch_available)
+                used_ports.append(clone_port)
+                vm_ports.append(clone_port)
+                vm_logs.append([])
+                vm_ids.append(clone_id)
+                processes.append(WindowsProcessSession(clone_id))
+                titles.append(clone_profile.name)
+                current = len(titles) - 1
+                next_vm += 1
+                save_workspace(workspace_path, manager)
+                if clone_cow:
+                    notice = clone_id + ": cloned with lightweight COW data overlay"
+                else:
+                    notice = clone_id + ": cloned with independent data disk"
+            except Exception as clone_error:
+                notice = "Clone failed: " + str(clone_error)
+            clone_source_index = -1
+            clone_cow_requested = False
+            clone_data_size_mb = 0
+
+        # Dashboard split: the VM navigator stays visible while the detail,
+        # console or logs pane changes. DaoMaiUI owns responsive sizing,
+        # keyboard/drag behavior and collapse state; no fixed coordinates.
+        splitter_shares: list[int] = [1, 3]
+        splitter_mins: list[int] = [220, 480]
+        dct_splitter_begin(ui, "workspace-split", True, splitter_shares,
+                           splitter_mins, DCT_FILL, DCT_FILL, "")
+        dk_caption(ui, "VM navigator")
+        dk_label(ui, "Select a VM to open its workspace tab", 12, False, ui.style.col_text_dim)
+        vm_filter = dk_search_field(ui, "##vm-search", vm_filter, "Filter VMs")
+        filter_text: str = vm_filter.lower()
+        visible_vm_count: int = 0
+        i: int = 0
+        while i < len(vm_ids):
+            vm_id = vm_ids[i]
+            matches_filter: bool = filter_text == "" or titles[i + 1].lower().find(filter_text) >= 0
+            if matches_filter:
+                visible_vm_count += 1
+                if ui.selectable(titles[i + 1], current == i + 1):
+                    current = i + 1
+            if matches_filter and ui.begin_context_menu("vm-context-" + vm_id):
+                if ui.menu_item("Open"):
+                    current = i + 1
+                if ui.menu_item_enabled("Start", compatibility_path != "" or native_launch_available):
+                    current = i + 1
+                    quick_start = True
+                if ui.menu_item("Stop"):
+                    current = i + 1
+                    quick_stop = True
+                if compatibility_path != "" and ui.menu_item("Pause"):
+                    current = i + 1
+                    context_record = manager.get(vm_id)
+                    context_result = qmp_action(context_record.profile.qmp_path, "stop", next_vm + 10)
+                    if context_result == "return" and context_record.session.state == "running":
+                        manager.process_paused(vm_id)
+                    notice = "Pause request: " + context_result
+                if compatibility_path != "" and ui.menu_item("Resume"):
+                    current = i + 1
+                    context_record = manager.get(vm_id)
+                    context_result = qmp_action(context_record.profile.qmp_path, "cont", next_vm + 11)
+                    if context_result == "return" and context_record.session.state == "paused":
+                        manager.process_resumed(vm_id)
+                    notice = "Resume request: " + context_result
+                if compatibility_path != "" and ui.menu_item("Reset"):
+                    current = i + 1
+                    context_record = manager.get(vm_id)
+                    notice = "Reset request: " + qmp_action(context_record.profile.qmp_path, "system_reset", next_vm + 12)
+                ui.menu_separator()
+                if ui.menu_item("Open SSH console"):
+                    current = i + 1
+                    active_panel = "console"
+                    context_record = manager.get(vm_id)
+                    try:
+                        request = prepare_ssh_request(context_record.profile)
+                        console_request_kind = request.kind
+                        console_request_status = request.status
+                        notice = "SSH request prepared; run it through the authenticated MCP console."
+                    except Exception as console_error:
+                        console_request_kind = ""
+                        console_request_status = "error"
+                        notice = "SSH console unavailable: " + str(console_error)
+                if ui.menu_item("Open ADB console"):
+                    current = i + 1
+                    active_panel = "console"
+                    console_request_kind = "adb"
+                    console_request_status = "serial-required"
+                    notice = "ADB console selected; provide the Android serial through MCP."
+                ui.menu_separator()
+                if len(lan_interfaces) > 0 and ui.menu_item("Use selected LAN interface"):
+                    current = i + 1
+                    network_record = manager.get(vm_id)
+                    if network_record.session.state != "stopped":
+                        notice = "Stop the VM before changing its LAN interface."
+                    else:
+                        network_record.profile.network_mode = "lan"
+                        network_record.profile.network_interface = lan_interfaces[lan_interface_index].name
+                        save_workspace(workspace_path, manager)
+                        notice = "LAN interface set: " + network_record.profile.network_interface
+                if ui.menu_item("Use NAT localhost networking"):
+                    current = i + 1
+                    network_record = manager.get(vm_id)
+                    if network_record.session.state != "stopped":
+                        notice = "Stop the VM before changing its network mode."
+                    else:
+                        network_record.profile.network_mode = "nat"
+                        network_record.profile.network_interface = ""
+                        save_workspace(workspace_path, manager)
+                        notice = "NAT localhost networking enabled"
+                if ui.menu_item("Disable guest networking"):
+                    current = i + 1
+                    network_record = manager.get(vm_id)
+                    if network_record.session.state != "stopped":
+                        notice = "Stop the VM before changing its network mode."
+                    else:
+                        network_record.profile.network_mode = "none"
+                        network_record.profile.network_interface = ""
+                        save_workspace(workspace_path, manager)
+                        notice = "Guest networking disabled"
+                ui.menu_separator()
+                if ui.menu_item("Copy VM identifier"):
+                    notice = "Selected VM: " + vm_id
+                if ui.menu_item("Clone VM with new data disk"):
+                    clone_source_index = i
+                    clone_cow_requested = False
+                    clone_data_size_mb = 0
+                if ui.menu_item("Clone VM with 1 GB data"):
+                    clone_source_index = i
+                    clone_cow_requested = False
+                    clone_data_size_mb = 1024
+                if ui.menu_item("Clone VM with 2 GB data"):
+                    clone_source_index = i
+                    clone_cow_requested = False
+                    clone_data_size_mb = 2048
+                if ui.menu_item("Clone VM with 4 GB data"):
+                    clone_source_index = i
+                    clone_cow_requested = False
+                    clone_data_size_mb = 4096
+                if ui.menu_item("Clone VM with 8 GB data"):
+                    clone_source_index = i
+                    clone_cow_requested = False
+                    clone_data_size_mb = 8192
+                if ui.menu_item("Clone VM with 16 GB data"):
+                    clone_source_index = i
+                    clone_cow_requested = False
+                    clone_data_size_mb = 16384
+                if (image_tool_path != "" and
+                        manager.get(vm_id).resolution.backend == "compatibility" and
+                        ui.menu_item("Clone VM with lightweight overlay")):
+                    clone_source_index = i
+                    clone_cow_requested = True
+                    clone_data_size_mb = 0
+                if ui.menu_item("Remove from workspace"):
+                    closed = i + 1
+                    current = 0
+                ui.end_context_menu()
+            if matches_filter:
+                navigator_record = manager.get(vm_id)
+                dk_label(ui, navigator_record.session.state + "  ·  " +
+                         navigator_record.profile.network_mode,
+                         11, False,
+                         ui.style.col_ok if navigator_record.session.state == "running" else ui.style.col_text_dim)
+            i += 1
+        if visible_vm_count == 0:
+            dk_label(ui, "No VMs match the filter", 12, False, ui.style.col_text_dim)
+        dct_splitter_next(ui)
+        if current == 0:
+            dsh_begin_scroll(ui, "manager-content", 0, 0, "")
+            dct_grid_begin(ui, "manager-grid", [-1, -1], [0], 12, 0, 0, "")
+            dct_grid_cell(ui, 0, 0, 1, 1, DCT_ALIGN_FILL)
+            dk_card_begin(ui, "storage-card", 0)
+            dk_caption(ui, "VM Manager")
+            dk_label(ui, "Create or open a VM. Backend selection is capability-driven.", 13, False, ui.style.col_text_dim)
+            dk_row_title(ui, "Storage layout", "Shared system image + private data disk per VM")
+            dk_label(ui, data_root, 12, False, ui.style.col_text_dim)
+            if dcl_push_button(ui, "Choose VM data folder", 0, False):
+                ddl_files_open(ui, "data-folder", data_folder_files, DDL_FMODE_FOLDER, data_root, "", False)
+            if pending_android_ap_path != "" and pending_android_system_path != "" and not ap_extraction_active:
+                dk_label(ui, "Nearby Android AP: " + pending_android_ap_path, 12, False, ui.style.col_text_dim)
+                if dk_button(ui, "Extract nearby Android AP", DK_BTN_PRIMARY, ""):
+                    use_pending_android_ap = True
+                    notice = "Preparing nearby Android AP extraction..."
+            dk_card_end(ui)
+            dct_grid_cell_end(ui)
+            dct_grid_cell(ui, 0, 1, 1, 1, DCT_ALIGN_FILL)
+            dk_card_begin(ui, "network-card", 0)
+            dk_caption(ui, "Network & Runtime")
+            dk_row_title(ui, "Network", "Choose a host LAN interface or keep isolated NAT")
+            if len(lan_interfaces) == 0:
+                dk_chip(ui, "No LAN interface detected", False, ui.style.col_text_dim, "")
+            else:
+                interface_index: int = 0
+                while interface_index < len(lan_interfaces):
+                    if ui.selectable(lan_interfaces[interface_index].name, lan_interface_index == interface_index):
+                        lan_interface_index = interface_index
+                    interface_index += 1
+            if compatibility_path == "":
+                dk_chip(ui, "Compatibility unavailable", False, ui.style.col_warn, "")
+            else:
+                dk_chip(ui, "Compatibility ready", True, ui.style.col_ok, "")
+            native_count: int = 0
+            if native_microvm_path != "":
+                native_count += 1
+            if native_microvm_alt_path != "":
+                native_count += 1
+            dk_label(ui, "Native options: " + str(native_count) +
+                     "  •  Compatibility: " + ("ready" if compatibility_path != "" else "missing"),
+                     12, False, ui.style.col_text_dim)
+            dk_card_end(ui)
+            dct_grid_cell_end(ui)
+            dct_grid_end(ui)
+            dsh_end_scroll(ui, "")
+        else:
+            vm_index: int = current - 1
+            vm_id = vm_ids[vm_index]
+            dsh_begin_scroll(ui, "vm-content-" + vm_id, 0, 0, "")
+            dk_card_begin(ui, "vm-detail-card-" + vm_id, 0)
+            dk_caption(ui, titles[current])
+            dk_chip(ui, "Console" if active_panel == "console" else ("Logs" if active_panel == "logs" else "Overview"), True, ui.style.col_accent, "")
+            if compatibility_path == "":
+                ui.label("State: unavailable")
+                ui.label("Backend: no compatible executable was found")
+            else:
+                record = manager.get(vm_id)
+                dk_row_title(ui, "Guest", record.profile.guest + "  /  " + record.profile.arch)
+                dk_chip(ui, record.session.state, record.session.state == "running",
+                        ui.style.col_ok if record.session.state == "running" else ui.style.col_text_dim, "")
+                ui.label("Backend: " + record.resolution.backend + " / " + record.resolution.acceleration)
+                if record.profile.firmware_path != "":
+                    ui.label("Kernel/firmware: " + record.profile.firmware_path)
+                if record.profile.initrd_path != "":
+                    ui.label("Ramdisk: " + record.profile.initrd_path)
+                if record.profile.vendor_ramdisk_path != "":
+                    ui.label("Vendor ramdisk: " + record.profile.vendor_ramdisk_path)
+                if record.profile.dtb_path != "":
+                    ui.label("Device tree: " + record.profile.dtb_path)
+                ui.label("Network: " + record.profile.network_mode +
+                         (" / " + record.profile.network_interface if record.profile.network_mode == "lan" else ""))
+                dk_row_title(ui, "Port forwards", "Loopback host ports for SSH, ADB or guest services")
+                if len(record.profile.forwards) == 0:
+                    dk_label(ui, "None", 12, False, ui.style.col_text_dim)
+                else:
+                    forward_display_index: int = 0
+                    while forward_display_index < len(record.profile.forwards):
+                        display_forward = record.profile.forwards[forward_display_index]
+                        dk_label(ui, str(forward_display_index) + "  " + display_forward.protocol +
+                                 "  127.0.0.1:" + str(display_forward.host_port) +
+                                 "  →  guest:" + str(display_forward.guest_port), 12, False,
+                                 ui.style.col_text_dim)
+                        forward_display_index += 1
+                if record.profile.system_image_path != "":
+                    ui.label("System image (shared): " + record.profile.system_image_path)
+                if record.profile.data_path != "":
+                    ui.label("Data disk (private): " + record.profile.data_path +
+                             " / " + str(record.profile.data_size_mb) + " MB")
+                    if dcl_push_button(ui, "Resize data to 4 GB", 0, record.session.state == "stopped"):
+                        try:
+                            if record.profile.data_format == "raw":
+                                resize_data_disk(record.profile.data_path, 4096)
+                            elif record.profile.data_format == "qcow2" and image_tool_path != "":
+                                resize_cow_overlay(image_tool_path, record.profile.data_path,
+                                                   record.profile.data_size_mb, 4096)
+                            else:
+                                raise ValueError("no supported image resize adapter")
+                            record.profile.data_size_mb = 4096
+                            save_workspace(workspace_path, manager)
+                            notice = "Data disk resized to 4096 MB"
+                        except Exception as resize_error:
+                            notice = "Data resize failed: " + str(resize_error)
+                    if dcl_push_button(ui, "Resize data to 8 GB", 0, record.session.state == "stopped"):
+                        try:
+                            if record.profile.data_format == "raw":
+                                resize_data_disk(record.profile.data_path, 8192)
+                            elif record.profile.data_format == "qcow2" and image_tool_path != "":
+                                resize_cow_overlay(image_tool_path, record.profile.data_path,
+                                                   record.profile.data_size_mb, 8192)
+                            else:
+                                raise ValueError("no supported image resize adapter")
+                            record.profile.data_size_mb = 8192
+                            save_workspace(workspace_path, manager)
+                            notice = "Data disk resized to 8192 MB"
+                        except Exception as resize_error:
+                            notice = "Data resize failed: " + str(resize_error)
+                if len(record.profile.forwards) > 0:
+                    ui.label("SSH: 127.0.0.1:" + str(record.profile.forwards[0].host_port) + " -> guest:22")
+                if quick_start or dcl_push_button(ui, "Start", 0, False):
+                    guest_backend: str = find_compatibility_backend(record.profile.arch)
+                    selected_backend: str = "compatibility"
+                    if (record.profile.network_mode == "none" and
+                            record.resolution.backend == "native-microvm" and native_microvm_path != ""):
+                        guest_backend = native_microvm_path
+                        selected_backend = "native-microvm"
+                    if record.resolution.backend == "native-microvm-alt" and native_microvm_alt_path != "":
+                        guest_backend = native_microvm_alt_path
+                        selected_backend = "native-microvm-alt"
+                    if guest_backend == "":
+                        notice = "No backend for " + record.profile.arch
+                    else:
+                        storage_ready: bool = True
+                        if record.profile.data_path != "" and record.profile.data_size_mb > 0:
+                            try:
+                                if not file_exists(record.profile.data_path):
+                                    create_data_disk(VmStorageSpec(record.profile.system_image_path,
+                                                                    record.profile.data_path,
+                                                                    record.profile.data_size_mb))
+                            except Exception as storage_error:
+                                notice = vm_id + ": data disk: " + str(storage_error)
+                                storage_ready = False
+                        if storage_ready:
+                            manager.start_requested(vm_id)
+                            plan = build_resolved_launch_plan(record.profile, selected_backend,
+                                                              guest_backend,
+                                                              record.resolution.acceleration,
+                                                              record.profile.qmp_path)
+                            event = processes[vm_index].start_plan(plan, 1048576)
+                            if event.kind == "error":
+                                manager.process_failed(vm_id, event.error)
+                                notice = vm_id + ": " + event.error
+                            else:
+                                manager.process_started(vm_id)
+                if quick_stop or dcl_push_button(ui, "Stop", 0, False):
+                    processes[vm_index].stop()
+                    if record.session.state != "stopped":
+                        manager.process_stopped(vm_id)
+                if processes[vm_index].started:
+                    event = processes[vm_index].pump(0)
+                    append_log(vm_logs[vm_index], bytes_text(event.stdout))
+                    append_log(vm_logs[vm_index], bytes_text(event.stderr))
+                    if event.kind == "stopped":
+                        manager.process_stopped(vm_id)
+                    elif event.kind == "error":
+                        manager.process_failed(vm_id, event.error)
+                        notice = vm_id + ": " + event.error
+                if record.session.last_error != "":
+                    ui.label("Error: " + record.session.last_error)
+            dk_caption(ui, "Console" if active_panel == "console" else "Logs")
+            if active_panel == "console":
+                dk_row_title(ui, "SSH / ADB control", "Use the local forwarded port or Android serial endpoint")
+                if console_request_kind != "":
+                    dk_label(ui, "Request: " + console_request_kind + "  ·  " + console_request_status,
+                             12, False, ui.style.col_accent)
+                if len(record.profile.forwards) > 0:
+                    dk_label(ui, "SSH  127.0.0.1:" + str(record.profile.forwards[0].host_port) + "  →  guest:22", 12, False, ui.style.col_text_dim)
+                if record.profile.guest == "android":
+                    dk_label(ui, "ADB  serial selected through the MCP console", 12, False, ui.style.col_text_dim)
+                dk_label(ui, "AI control is available through the local MCP companion.", 12, False, ui.style.col_text_dim)
+            log_start: int = len(vm_logs[vm_index]) - 8
+            if log_start < 0:
+                log_start = 0
+            log_index: int = log_start
+            while log_index < len(vm_logs[vm_index]):
+                ui.label(vm_logs[vm_index][log_index])
+                log_index += 1
+            if dcl_push_button(ui, "Pause", 0, record.session.state == "running"):
+                result = qmp_action(record.profile.qmp_path, "stop", next_vm + 2)
+                if result == "return" and record.session.state == "running":
+                    manager.process_paused(vm_id)
+                notice = "Pause request: " + result
+            if dcl_push_button(ui, "Resume", 0, record.session.state == "paused"):
+                result = qmp_action(record.profile.qmp_path, "cont", next_vm + 3)
+                if result == "return" and record.session.state == "paused":
+                    manager.process_resumed(vm_id)
+                notice = "Resume request: " + result
+            if dcl_push_button(ui, "Power down", 0, False):
+                notice = "Shutdown request: " + qmp_action(record.profile.qmp_path, "system_powerdown", next_vm + 4)
+            dk_card_end(ui)
+            dsh_end_scroll(ui, "")
+
+        dct_splitter_end(ui)
+
+        if notice != "":
+            ui.label("Notice: " + notice)
+
+        ui.end_frame()
+        inp.frame_done()
+        window.apply(ui.out)
+        window.render_and_present(framebuffer, ui.draw)
+        # Serve the completed frame without blocking the UI event loop. The
+        # framebuffer is now the actual last-presented image for screenshot
+        # inspection, not the previous frame.
+        ui_debug.poll(ui, framebuffer)
+        poll_wait = ui.out.repaint_after_ms
+        if poll_wait < 0 or poll_wait > 50:
+            poll_wait = 50
+    stop_all_processes(processes)
+    sparse_conversion_process.stop()
+    ap_extraction_process.stop()
+    ui_debug.close()
+    window.close()
+
+
+main()

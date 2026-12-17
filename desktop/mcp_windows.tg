@@ -1,0 +1,69 @@
+"""DaoMaiVM MCP stdio bridge for one workspace VM.
+
+Usage on Windows:
+    daomaivm-mcp.exe work/workspace.json vm-1
+
+The bridge is intentionally a small companion process. It receives newline
+delimited MCP JSON-RPC on stdin and writes one response per line to stdout.
+Only the supplied local QMP socket is reachable; no host shell tool exists.
+"""
+
+import sys
+from control.backend import HostCapabilities
+from control.discovery_windows import has_whpx
+from control.broker import VmBroker
+from control.manager import VmManager
+from control.mcp_windows_runtime import WindowsMcpRuntime
+from control.mcp_protocol import MCP_FRAME_LIMIT
+from control.mcp_windows_protocol import handle_windows_mcp_line
+from control.profile import PortForward, VmProfile
+from control.workspace_windows import load_workspace
+from mcp_stdin import prepare_input, read_byte
+from win32.console import write_stdout
+
+
+def _serve() -> None:
+    workspace_path: str = sys.argv[1] if len(sys.argv) > 1 else ""
+    vm_id: str = sys.argv[2] if len(sys.argv) > 2 else "vm-1"
+    manager = VmManager()
+    host = HostCapabilities("windows", "x86_64", False, False, True, False, False, has_whpx(), False)
+    restored_profiles = load_workspace(workspace_path)
+    profile = VmProfile(vm_id, "MCP VM", "x86_64", "q35", 1024, 2, "", "", "qcow2", "", "nat", workspace_path, "", [PortForward("tcp", "127.0.0.1", 22022, 22)])
+    found: bool = False
+    for candidate in restored_profiles:
+        image_kind: str = "kernel-rootfs" if candidate.firmware_path != "" else "iso"
+        manager.register(candidate, host, candidate.guest, image_kind, False, True)
+        if candidate.id == vm_id:
+            profile = candidate
+            found = True
+    # The initial profile above is a direct endpoint fallback for smoke clients
+    # without a workspace. Add it only when the requested VM was not restored.
+    if not found:
+        manager.register(profile, host, profile.guest, "iso", False)
+    broker = VmBroker(manager)
+    runtime = WindowsMcpRuntime(manager, vm_id, workspace_path)
+    prepare_input()
+    frame: list[u8] = []
+    overflow: bool = False
+    while True:
+        byte: int = read_byte()
+        if byte < 0:
+            runtime.stop_all()
+            return
+        if byte == 10:
+            if overflow:
+                reply = '{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"frame too long"}}'
+            else:
+                frame.append(u8(0))
+                reply = handle_windows_mcp_line(frame.decode_utf8().strip(), broker, runtime)
+            if reply != "":
+                write_stdout(reply + "\n")
+            frame = []
+            overflow = False
+        elif len(frame) < MCP_FRAME_LIMIT:
+            frame.append(u8(byte))
+        else:
+            overflow = True
+
+
+_serve()

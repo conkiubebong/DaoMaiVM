@@ -1,0 +1,44 @@
+"""Typed launch plan for the alternate virtio microVM backend."""
+
+from control.profile import VmLaunchPlan, VmProfile, validate_profile
+
+
+def _disk(path: str, read_only: bool) -> str:
+    value: str = "path=" + path
+    value += ",readonly=" + ("on" if read_only else "off")
+    return value
+
+
+def build_native_microvm_alt_plan(profile: VmProfile, executable: str,
+                                  control_path: str) -> VmLaunchPlan:
+    """Build an explicit kernel/initramfs/disk argv for the alternate VMM.
+
+    This backend owns Linux kernel profiles only. Android vendor DTB handling
+    remains on the broad plan until a device-tree option is verified for the
+    installed binary; silently dropping a selected DTB would be unsafe.
+    """
+    validate_profile(profile)
+    if profile.guest != "linux":
+        raise ValueError("alternate native microVM supports Linux profiles only")
+    if profile.firmware_path == "":
+        raise ValueError("alternate native microVM requires a kernel path")
+    if profile.dtb_path != "":
+        raise ValueError("alternate native microVM does not yet accept a DTB")
+    if profile.vendor_ramdisk_path != "":
+        raise ValueError("alternate native microVM requires the vendor ramdisk to be merged into initrd")
+    if executable == "":
+        raise ValueError("alternate native microVM executable must not be empty")
+    args: list[str] = ["--memory", "size=" + str(profile.memory_mb) + "M",
+                       "--cpus", "boot=" + str(profile.cpus),
+                       "--kernel", profile.firmware_path]
+    if profile.initrd_path != "":
+        args += ["--initramfs", profile.initrd_path]
+    if profile.system_image_path != "":
+        args += ["--disk", _disk(profile.system_image_path, True)]
+    elif profile.disk_path != "":
+        args += ["--disk", _disk(profile.disk_path, False)]
+    if profile.data_path != "":
+        args += ["--disk", _disk(profile.data_path, False)]
+    if control_path != "":
+        args += ["--api-socket", control_path]
+    return VmLaunchPlan(executable, args)

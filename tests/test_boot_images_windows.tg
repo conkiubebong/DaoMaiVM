@@ -1,0 +1,17 @@
+from control.boot_images_windows import decompress_firmware_lz4
+from lz4 import frame_compress
+from tigrfs_windows import exists, read_file, remove_file, write_file
+
+
+source = "work\\firmware-unit.img.lz4"
+target = "work\\firmware-unit.img"
+if exists(source): remove_file(source)
+if exists(target): remove_file(target)
+payload: list[int] = []
+for value in range(256): payload.append(value)
+write_file(source, frame_compress(payload))
+decompress_firmware_lz4(source, target, 4096)
+assert read_file(target) == payload
+remove_file(source)
+remove_file(target)
+print("test_boot_images_windows: ok")

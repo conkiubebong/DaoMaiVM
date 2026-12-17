@@ -1,0 +1,10 @@
+from tigrfs_windows import exists, read_text
+
+
+serial_path = "work/qemu-kernel-serial.log"
+if not exists(serial_path): raise ValueError("QEMU kernel serial log was not created")
+serial = read_text(serial_path)
+if len(serial) < 32: raise ValueError("QEMU kernel serial log is too short")
+if serial.find("Linux version") < 0 and serial.find("Booting the kernel") < 0:
+    raise ValueError("QEMU kernel boot marker was not observed")
+print("qemu_kernel_boot_integration: boot marker observed")

@@ -1,0 +1,103 @@
+"""Small typed control broker for MCP, CLI and the desktop shell.
+
+This is intentionally transport-free. An MCP adapter can expose these methods
+without granting arbitrary host shell access or arbitrary QMP injection.
+"""
+
+from control.manager import VmManager, VmRecord
+from control.qmp import build_qmp_command
+from control.qmp_transport import qmp_action
+from control.console import ConsolePlan, build_adb_plan, build_ssh_plan
+from control.storage_plan import VmStoragePlan, build_storage_plan
+
+
+class BrokerResult:
+    ok: bool
+    detail: str
+
+    def __init__(self, ok: bool, detail: str) -> None:
+        self.ok = ok
+        self.detail = detail
+
+
+class VmBroker:
+    manager: VmManager
+    audit: list[str]
+    audit_limit: int
+
+    def __init__(self, manager: VmManager, audit_limit: int = 256) -> None:
+        if audit_limit < 8:
+            raise ValueError("audit_limit must be at least 8")
+        self.manager = manager
+        self.audit = []
+        self.audit_limit = audit_limit
+
+    def _record(self, action: str, vm_id: str) -> None:
+        if len(self.audit) >= self.audit_limit:
+            self.audit.pop(0)
+        self.audit.append(action + ":" + vm_id)
+
+    def list_vm_ids(self) -> list[str]:
+        ids: list[str] = []
+        i: int = 0
+        while i < len(self.manager.records):
+            ids.append(self.manager.records[i].profile.id)
+            i += 1
+        return ids
+
+    def describe(self, vm_id: str) -> VmRecord:
+        self._record("describe", vm_id)
+        return self.manager.get(vm_id)
+
+    def request_start(self, vm_id: str) -> BrokerResult:
+        self.manager.start_requested(vm_id)
+        self._record("start", vm_id)
+        return BrokerResult(True, "starting")
+
+    def request_stop(self, vm_id: str) -> BrokerResult:
+        self.manager.process_stopped(vm_id)
+        self._record("stop", vm_id)
+        return BrokerResult(True, "stopped")
+
+    def qmp(self, vm_id: str, command: str, request_id: int) -> str:
+        # Verify the VM exists before constructing a control message. The
+        # allowlist is enforced by build_qmp_command; raw monitor commands are
+        # deliberately impossible through this boundary.
+        self.manager.get(vm_id)
+        self._record("qmp-" + command, vm_id)
+        return build_qmp_command(command, request_id)
+
+    def qmp_action(self, vm_id: str, command: str, request_id: int) -> BrokerResult:
+        """Execute one allowlisted local QMP action for an existing VM.
+
+        The transport still only accepts the allowlist from ``build_qmp_command``
+        and connects to the profile's local QMP endpoint.  This is the operation
+        exposed by the MCP adapter; arbitrary host shell and raw monitor text
+        never enter the broker.
+        """
+        record = self.manager.get(vm_id)
+        build_qmp_command(command, request_id)
+        self._record("qmp-action-" + command, vm_id)
+        detail = qmp_action(record.profile.qmp_path, command, request_id)
+        return BrokerResult(detail == "return", detail)
+
+    def ssh_plan(self, vm_id: str, user: str, command: str) -> ConsolePlan:
+        """Build a guest SSH argv using the VM's localhost forward."""
+        record = self.manager.get(vm_id)
+        if len(record.profile.forwards) == 0:
+            raise ValueError("VM has no SSH port forward")
+        forward = record.profile.forwards[0]
+        self._record("ssh-plan", vm_id)
+        return build_ssh_plan("127.0.0.1", forward.host_port, user, [command])
+
+    def adb_plan(self, vm_id: str, serial: str, command: str) -> ConsolePlan:
+        """Build a guest ADB argv; transport remains owned by the caller."""
+        self.manager.get(vm_id)
+        self._record("adb-plan", vm_id)
+        return build_adb_plan(serial, [command])
+
+    def storage_plan(self, vm_id: str, requested_size_mb: int = 0) -> VmStoragePlan:
+        """Return a bounded storage plan without touching the filesystem."""
+        record = self.manager.get(vm_id)
+        self._record("storage-plan", vm_id)
+        return build_storage_plan(record.profile, requested_size_mb)

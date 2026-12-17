@@ -1,0 +1,29 @@
+from control.console_request import prepare_adb_request, prepare_ssh_request
+from control.profile import PortForward, VmProfile
+
+
+profile = VmProfile("console-vm", "Console", "x86_64", "pc", 1024, 1,
+                    "", "", "raw", "", "nat", "qmp", "serial",
+                    [PortForward("tcp", "127.0.0.1", 22022, 22)])
+ssh = prepare_ssh_request(profile)
+assert ssh.vm_id == "console-vm"
+assert ssh.kind == "ssh"
+assert ssh.status == "prepared"
+assert ssh.plan.executable == "ssh"
+assert ssh.plan.args[2] == "dev@127.0.0.1"
+
+android = VmProfile("android-vm", "Android", "aarch64", "virt", 2048, 2,
+                    "", "", "raw", "", "nat", "qmp", "serial",
+                    [], "android")
+adb = prepare_adb_request(android, "emulator-5554")
+assert adb.kind == "adb"
+assert adb.plan.args[0] == "-s"
+assert adb.plan.args[1] == "emulator-5554"
+
+failed = False
+try:
+    prepare_adb_request(profile, "emulator-5554")
+except ValueError:
+    failed = True
+assert failed
+print("test_console_request: ok")

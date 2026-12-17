@@ -1,0 +1,54 @@
+from control.backend import HostCapabilities, resolve_backend
+from control.session import VM_ERROR, VM_RUNNING, VM_STOPPED, VmSession
+
+
+def test_backend_resolution() -> None:
+    host = HostCapabilities("linux", "x86_64", True, True, True, False, True, False, False)
+    choice = resolve_backend("android", "x86_64", "kernel-rootfs", host, False)
+    assert choice.backend == "native-microvm"
+    assert choice.acceleration == "kvm"
+    boot_artifact_choice = resolve_backend("android", "x86_64", "kernel-rootfs", host,
+                                          False, "none", False)
+    assert boot_artifact_choice.backend == "compatibility"
+    assert "compatibility" in boot_artifact_choice.reason
+    nat_choice = resolve_backend("android", "x86_64", "kernel-rootfs", host, False, "nat")
+    assert nat_choice.backend == "compatibility"
+    assert "compatibility" in nat_choice.reason
+
+    iso = resolve_backend("windows", "x86_64", "iso", host, True)
+    assert iso.backend == "compatibility"
+    assert iso.acceleration == "kvm"
+
+    cross = resolve_backend("linux", "aarch64", "iso", host, True)
+    assert cross.backend == "compatibility"
+    assert cross.acceleration == "tcg"
+    assert "cross-architecture" in cross.reason
+
+
+def test_session_lifecycle() -> None:
+    session = VmSession("linux-dev")
+    assert session.state == VM_STOPPED
+    session.start()
+    session.mark_running()
+    assert session.state == VM_RUNNING
+    session.pause()
+    session.resume()
+    session.stop()
+    session.mark_stopped()
+    assert session.state == VM_STOPPED
+
+
+def test_session_failure_can_restart() -> None:
+    session = VmSession("broken")
+    session.start()
+    session.fail("backend exited")
+    assert session.state == VM_ERROR
+    assert session.last_error == "backend exited"
+    session.start()
+    assert session.state == "starting"
+
+
+test_backend_resolution()
+test_session_lifecycle()
+test_session_failure_can_restart()
+print("test_control_plane: ok")

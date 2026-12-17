@@ -1,0 +1,13 @@
+"""Linux MCP stdio byte input."""
+
+@extern("C", dll="libc.so.6", name="getchar")
+def _getchar() -> i32:
+    pass
+
+
+def prepare_input() -> None:
+    pass
+
+
+def read_byte() -> int:
+    return int(_getchar())

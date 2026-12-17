@@ -1,0 +1,191 @@
+"""Bounded extraction of compressed firmware members on Windows.
+
+Samsung firmware archives commonly store boot members as LZ4 frames. This
+adapter only decompresses a selected member to a separate file; it never loads
+large logical-partition images into the VM process and never treats a raw
+Android boot container as a kernel without a later format inspection step.
+"""
+
+from lz4 import block_decompress, frame_decompress
+from tigrfs_windows import create_dir_all, exists, file_size, read_file, write_file
+
+
+MAX_FIRMWARE_OUTPUT: int = 134217728
+
+
+def _parent(path: str) -> str:
+    separator: int = path.rfind("\\")
+    if separator < 0:
+        separator = path.rfind("/")
+    if separator <= 0:
+        return ""
+    return path[:separator]
+
+
+def _u32(data: list[int], offset: int) -> int:
+    return ((data[offset] & 255) | ((data[offset + 1] & 255) << 8) |
+            ((data[offset + 2] & 255) << 16) | ((data[offset + 3] & 255) << 24))
+
+
+def _u64(data: list[int], offset: int) -> int:
+    return _u32(data, offset) + _u32(data, offset + 4) * 4294967296
+
+
+def _decode_android_frame(data: list[int], max_output: int) -> list[int]:
+    """Decode LZ4 frames with the content-size/checksum header used by firmware."""
+    if len(data) < 7 or data[0:4] != [4, 34, 77, 24]:
+        raise ValueError("lz4: frame magic")
+    flg: int = data[4]
+    if (flg >> 6) != 1:
+        raise ValueError("lz4: frame version")
+    p: int = 6
+    content_size: int = 0
+    if (flg & 8) != 0:
+        if p + 8 > len(data): raise ValueError("lz4: content size")
+        content_size = _u64(data, p); p += 8
+    if (flg & 1) != 0:
+        if p + 4 > len(data): raise ValueError("lz4: dictionary id")
+        p += 4
+    if p >= len(data): raise ValueError("lz4: header checksum")
+    p += 1
+    if content_size > max_output:
+        raise ValueError("lz4: content size exceeds limit")
+    out: list[int] = []
+    while True:
+        if p + 4 > len(data): raise ValueError("lz4: truncated block header")
+        block_size: int = _u32(data, p); p += 4
+        if block_size == 0: break
+        stored: bool = (block_size & 0x80000000) != 0
+        block_size = block_size & 0x7fffffff
+        if block_size > len(data) - p: raise ValueError("lz4: truncated block")
+        block: list[int] = data[p:p + block_size]; p += block_size
+        part: list[int] = block if stored else block_decompress(block, max_output - len(out))
+        out.extend(part)
+        if len(out) > max_output: raise ValueError("lz4: output limit")
+        if (flg & 16) != 0:
+            if p + 4 > len(data): raise ValueError("lz4: block checksum")
+            p += 4
+    if (flg & 4) != 0:
+        if p + 4 > len(data): raise ValueError("lz4: content checksum")
+        p += 4
+    if content_size != 0 and len(out) != content_size:
+        raise ValueError("lz4: content size mismatch")
+    return out
+
+
+def decompress_firmware_lz4(source: str, target: str,
+                            max_output: int = MAX_FIRMWARE_OUTPUT) -> None:
+    """Decode one bounded LZ4 frame and publish the output as a new file."""
+    if source == "" or target == "" or source == target:
+        raise ValueError("firmware paths are invalid")
+    if max_output < 4096 or max_output > MAX_FIRMWARE_OUTPUT:
+        raise ValueError("firmware output limit is invalid")
+    if not exists(source) or file_size(source) <= 0:
+        raise ValueError("firmware source does not exist")
+    if exists(target):
+        raise ValueError("firmware target already exists")
+    parent: str = _parent(target)
+    if parent != "":
+        create_dir_all(parent)
+    if file_size(source) > max_output:
+        raise ValueError("firmware source exceeds bounded input size")
+    encoded = read_file(source)
+    try:
+        decoded = frame_decompress(encoded, max_output)
+    except Exception:
+        # Samsung's frames include an 8-byte content-size field and optional
+        # checksums. The public decoder version used by older installations
+        # accepts the short header only, so use the strict local compatibility
+        # parser after the normal module path rejects that header.
+        decoded = _decode_android_frame(encoded, max_output)
+    if len(decoded) == 0:
+        raise ValueError("firmware frame is empty")
+    write_file(target, decoded)
+
+
+def extract_android_boot(boot_path: str, kernel_path: str,
+                         ramdisk_path: str, max_input: int = MAX_FIRMWARE_OUTPUT) -> None:
+    """Extract kernel and ramdisk from an Android boot v3/v4 container."""
+    if boot_path == "" or kernel_path == "" or ramdisk_path == "":
+        raise ValueError("android boot paths are incomplete")
+    if not exists(boot_path) or file_size(boot_path) <= 0:
+        raise ValueError("android boot image does not exist")
+    if file_size(boot_path) > max_input:
+        raise ValueError("android boot image exceeds bounded input size")
+    if exists(kernel_path) or exists(ramdisk_path):
+        raise ValueError("android boot output already exists")
+    data = read_file(boot_path)
+    if len(data) < 44 or data[0:8] != [65, 78, 68, 82, 79, 73, 68, 33]:
+        raise ValueError("android boot magic is invalid")
+    kernel_size: int = _u32(data, 8)
+    ramdisk_size: int = _u32(data, 12)
+    header_version: int = _u32(data, 40)
+    if header_version < 3 or header_version > 4:
+        raise ValueError("only Android boot header v3/v4 is supported")
+    page: int = 4096
+    kernel_offset: int = page
+    ramdisk_offset: int = ((kernel_offset + kernel_size + page - 1) // page) * page
+    if kernel_size <= 0 or kernel_offset + kernel_size > len(data):
+        raise ValueError("android kernel range is invalid")
+    if ramdisk_size <= 0 or ramdisk_offset + ramdisk_size > len(data):
+        raise ValueError("android ramdisk range is invalid")
+    parent: str = _parent(kernel_path)
+    if parent != "": create_dir_all(parent)
+    parent = _parent(ramdisk_path)
+    if parent != "": create_dir_all(parent)
+    write_file(kernel_path, data[kernel_offset:kernel_offset + kernel_size])
+    write_file(ramdisk_path, data[ramdisk_offset:ramdisk_offset + ramdisk_size])
+
+
+def extract_vendor_boot_v3(vendor_boot_path: str, ramdisk_path: str,
+                           dtb_path: str, max_input: int = MAX_FIRMWARE_OUTPUT) -> None:
+    """Extract the vendor ramdisk and DTB from an Android vendor_boot v3 image."""
+    if vendor_boot_path == "" or ramdisk_path == "" or dtb_path == "":
+        raise ValueError("vendor boot paths are incomplete")
+    if not exists(vendor_boot_path) or file_size(vendor_boot_path) <= 0:
+        raise ValueError("vendor boot image does not exist")
+    if file_size(vendor_boot_path) > max_input:
+        raise ValueError("vendor boot image exceeds bounded input size")
+    if exists(ramdisk_path) or exists(dtb_path):
+        raise ValueError("vendor boot output already exists")
+    data = read_file(vendor_boot_path)
+    if len(data) < 2112 or data[0:8] != [86, 78, 68, 82, 66, 79, 79, 84]:
+        raise ValueError("vendor boot magic is invalid")
+    version: int = _u32(data, 8)
+    page_size: int = _u32(data, 12)
+    ramdisk_size: int = _u32(data, 24)
+    header_size: int = _u32(data, 2096)
+    dtb_size: int = _u32(data, 2100)
+    if version != 3 or page_size < 512 or page_size > 65536:
+        raise ValueError("only Android vendor boot v3 is supported")
+    if header_size < 2112 or header_size > page_size:
+        raise ValueError("vendor boot header size is invalid")
+    ramdisk_offset: int = ((header_size + page_size - 1) // page_size) * page_size
+    dtb_offset: int = ((ramdisk_offset + ramdisk_size + page_size - 1) // page_size) * page_size
+    if ramdisk_size <= 0 or ramdisk_offset + ramdisk_size > len(data):
+        raise ValueError("vendor ramdisk range is invalid")
+    if dtb_size <= 0 or dtb_offset + dtb_size > len(data):
+        raise ValueError("vendor DTB range is invalid")
+    parent: str = _parent(ramdisk_path)
+    if parent != "": create_dir_all(parent)
+    parent = _parent(dtb_path)
+    if parent != "": create_dir_all(parent)
+    write_file(ramdisk_path, data[ramdisk_offset:ramdisk_offset + ramdisk_size])
+    write_file(dtb_path, data[dtb_offset:dtb_offset + dtb_size])
+
+
+def merge_android_ramdisks(vendor_ramdisk_path: str, generic_ramdisk_path: str,
+                           target_path: str, max_output: int = MAX_FIRMWARE_OUTPUT) -> None:
+    """Concatenate vendor and generic ramdisks in the AOSP-required order."""
+    if not exists(vendor_ramdisk_path) or not exists(generic_ramdisk_path):
+        raise ValueError("ramdisk input does not exist")
+    if exists(target_path):
+        raise ValueError("merged ramdisk already exists")
+    vendor = read_file(vendor_ramdisk_path)
+    generic = read_file(generic_ramdisk_path)
+    if len(vendor) + len(generic) > max_output:
+        raise ValueError("merged ramdisk exceeds output limit")
+    parent: str = _parent(target_path)
+    if parent != "": create_dir_all(parent)
+    merged = vendor + generic
+    write_file(target_path, merged)

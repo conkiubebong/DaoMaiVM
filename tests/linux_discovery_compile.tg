@@ -1,0 +1,3 @@
+from control.discovery_linux import has_kvm_linux
+
+print("linux_discovery_compile: kvm=" + ("available" if has_kvm_linux() else "unavailable"))

@@ -1,0 +1,21 @@
+from control.console import build_adb_plan, build_ssh_plan
+
+
+def main() -> None:
+    ssh = build_ssh_plan("127.0.0.1", 22022, "dev", ["uname", "-a"])
+    assert ssh.executable == "ssh"
+    assert ssh.args[0] == "-p"
+    assert ssh.args[2] == "dev@127.0.0.1"
+    adb = build_adb_plan("emulator-5554", ["getprop", "ro.product.cpu.abi"])
+    assert adb.args[2] == "shell"
+    assert adb.args[3] == "getprop"
+    failed: bool = False
+    try:
+        build_ssh_plan("127.0.0.1", 22022, "dev", ["bad\x00command"])
+    except ValueError:
+        failed = True
+    assert failed
+    print("test_console: ok")
+
+
+main()

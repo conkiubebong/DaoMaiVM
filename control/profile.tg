@@ -1,0 +1,277 @@
+"""Validated VM profiles and a shell-free backend argument builder.
+
+This is intentionally a pure planning layer.  It never invokes a shell and it
+never accepts a pre-built backend command string.  A future process backend can
+pass the returned argv list directly to a native process runner.
+"""
+
+from control.ports import validate_port
+
+
+class PortForward:
+    protocol: str
+    host_address: str
+    host_port: int
+    guest_port: int
+
+    def __init__(self, protocol: str, host_address: str,
+                 host_port: int, guest_port: int) -> None:
+        self.protocol = protocol
+        self.host_address = host_address
+        self.host_port = host_port
+        self.guest_port = guest_port
+
+
+def canonical_arch(value: str) -> str:
+    """Normalize common UI/firmware architecture spellings."""
+    if value == "x64" or value == "amd64":
+        return "x86_64"
+    if value == "x86_32" or value == "i386" or value == "i686":
+        return "x86"
+    if value == "arm64" or value == "arm64-v8" or value == "armv8" or value == "armv8-a":
+        return "aarch64"
+    if value == "arm64-v7" or value == "armv7-a":
+        return "armv7"
+    return value
+
+
+def clone_port_forwards(source: list[PortForward], new_host_port: int) -> list[PortForward]:
+    """Copy forwarding rules, replacing only the first host port when asked."""
+    output: list[PortForward] = []
+    index: int = 0
+    while index < len(source):
+        forward = source[index]
+        host_port: int = forward.host_port
+        if index == 0 and new_host_port > 0:
+            host_port = new_host_port
+        output.append(PortForward(forward.protocol, forward.host_address,
+                                  host_port, forward.guest_port))
+        index += 1
+    return output
+
+
+class VmProfile:
+    id: str
+    name: str
+    arch: str
+    machine: str
+    memory_mb: int
+    cpus: int
+    iso_path: str
+    disk_path: str
+    disk_format: str
+    firmware_path: str
+    network_mode: str
+    qmp_path: str
+    serial_path: str
+    forwards: list[PortForward]
+    guest: str
+    network_interface: str
+    system_image_path: str
+    data_path: str
+    data_size_mb: int
+    data_format: str
+    initrd_path: str
+    vendor_ramdisk_path: str
+    dtb_path: str
+
+    def __init__(self, id: str, name: str, arch: str, machine: str,
+                 memory_mb: int, cpus: int, iso_path: str, disk_path: str,
+                 disk_format: str, firmware_path: str, network_mode: str,
+                 qmp_path: str, serial_path: str,
+                 forwards: list[PortForward], guest: str = "linux",
+                 network_interface: str = "", system_image_path: str = "",
+                 data_path: str = "", data_size_mb: int = 0,
+                 data_format: str = "raw", initrd_path: str = "",
+                 vendor_ramdisk_path: str = "", dtb_path: str = "") -> None:
+        self.id = id
+        self.name = name
+        self.arch = canonical_arch(arch)
+        self.machine = machine
+        self.memory_mb = memory_mb
+        self.cpus = cpus
+        self.iso_path = iso_path
+        self.disk_path = disk_path
+        self.disk_format = disk_format
+        self.firmware_path = firmware_path
+        self.network_mode = network_mode
+        self.qmp_path = qmp_path
+        self.serial_path = serial_path
+        self.forwards = forwards
+        self.guest = guest
+        self.network_interface = network_interface
+        self.system_image_path = system_image_path
+        self.data_path = data_path
+        self.data_size_mb = data_size_mb
+        self.data_format = data_format
+        self.initrd_path = initrd_path
+        self.vendor_ramdisk_path = vendor_ramdisk_path
+        self.dtb_path = dtb_path
+
+
+class VmLaunchPlan:
+    executable: str
+    args: list[str]
+
+    def __init__(self, executable: str, args: list[str]) -> None:
+        self.executable = executable
+        self.args = args
+
+
+def _check_text(value: str, field: str) -> None:
+    if value == "":
+        raise ValueError(field + " must not be empty")
+    if "\0" in value:
+        raise ValueError(field + " contains a NUL byte")
+
+
+def _check_vm_id(value: str) -> None:
+    """Keep IDs safe when they are used to derive runtime socket filenames."""
+    _check_text(value, "id")
+    for char in value:
+        code: int = ord(char)
+        if not ((code >= 48 and code <= 57) or
+                (code >= 65 and code <= 90) or
+                (code >= 97 and code <= 122) or
+                char == "-" or char == "_"):
+            raise ValueError("id contains an unsafe filename character")
+
+
+def _check_path(value: str, field: str) -> None:
+    _check_text(value, field)
+    if "," in value:
+        raise ValueError(field + " cannot contain a comma in backend drive syntax")
+
+
+def _is_guest_arch(value: str) -> bool:
+    return (value == "x86" or value == "x86_64" or value == "armv6" or
+            value == "armv7" or value == "aarch64" or value == "riscv32" or
+            value == "riscv64" or value == "mips" or value == "mips64" or
+            value == "ppc64" or value == "sparc64")
+
+
+def _is_guest_os(value: str) -> bool:
+    return value == "linux" or value == "windows" or value == "android" or value == "macos"
+
+
+def _is_disk_format(value: str) -> bool:
+    return value == "raw" or value == "qcow2"
+
+
+def _is_network_mode(value: str) -> bool:
+    return value == "nat" or value == "none" or value == "lan"
+
+
+def validate_profile(profile: VmProfile) -> None:
+    """Validate user-controlled profile data before command generation."""
+    _check_vm_id(profile.id)
+    _check_text(profile.name, "name")
+    if not _is_guest_arch(profile.arch):
+        raise ValueError("unsupported guest architecture")
+    if not _is_guest_os(profile.guest):
+        raise ValueError("unsupported guest operating system")
+    _check_text(profile.machine, "machine")
+    if profile.memory_mb < 128:
+        raise ValueError("memory_mb must be at least 128")
+    if profile.cpus < 1 or profile.cpus > 256:
+        raise ValueError("cpus must be between 1 and 256")
+    if not _is_disk_format(profile.disk_format):
+        raise ValueError("disk_format must be raw or qcow2")
+    if profile.iso_path != "":
+        _check_path(profile.iso_path, "iso_path")
+    if profile.disk_path != "":
+        _check_path(profile.disk_path, "disk_path")
+    if profile.system_image_path != "":
+        _check_path(profile.system_image_path, "system_image_path")
+    if profile.data_path != "":
+        _check_path(profile.data_path, "data_path")
+    if profile.data_size_mb < 0:
+        raise ValueError("data_size_mb must not be negative")
+    if not _is_disk_format(profile.data_format):
+        raise ValueError("data_format must be raw or qcow2")
+    if profile.firmware_path != "":
+        _check_path(profile.firmware_path, "firmware_path")
+    if profile.initrd_path != "":
+        _check_path(profile.initrd_path, "initrd_path")
+    if profile.vendor_ramdisk_path != "":
+        _check_path(profile.vendor_ramdisk_path, "vendor_ramdisk_path")
+    if profile.dtb_path != "":
+        _check_path(profile.dtb_path, "dtb_path")
+    if not _is_network_mode(profile.network_mode):
+        raise ValueError("network_mode must be nat, none or lan")
+    if profile.network_mode == "lan":
+        _check_text(profile.network_interface, "network_interface")
+        if "," in profile.network_interface:
+            raise ValueError("network_interface cannot contain a comma")
+    if profile.qmp_path != "":
+        _check_path(profile.qmp_path, "qmp_path")
+    if profile.serial_path != "":
+        _check_path(profile.serial_path, "serial_path")
+
+    index: int = 0
+    while index < len(profile.forwards):
+        forward = profile.forwards[index]
+        if forward.protocol not in ["tcp", "udp"]:
+            raise ValueError("forward protocol must be tcp or udp")
+        _check_text(forward.host_address, "host_address")
+        validate_port(forward.host_port)
+        validate_port(forward.guest_port)
+        index += 1
+
+
+def _forward_value(forward: PortForward) -> str:
+    return (forward.protocol + ":" + forward.host_address + ":" +
+            str(forward.host_port) + "-:" + str(forward.guest_port))
+
+
+def build_vm_launch_plan(profile: VmProfile, executable: str,
+                         accelerator: str) -> VmLaunchPlan:
+    """Build argv for a minimal system-emulation session."""
+    validate_profile(profile)
+    _check_path(executable, "executable")
+    args: list[str] = ["-name", profile.name, "-machine", profile.machine,
+                       "-m", str(profile.memory_mb), "-smp", str(profile.cpus),
+                       "-nodefaults"]
+    if accelerator != "":
+        if accelerator not in ["kvm", "whpx", "hvf", "tcg"]:
+            raise ValueError("unsupported accelerator")
+        args += ["-accel", accelerator]
+    if profile.firmware_path != "":
+        if profile.iso_path == "" and profile.guest in ["linux", "android"]:
+            args += ["-kernel", profile.firmware_path]
+        else:
+            args += ["-bios", profile.firmware_path]
+    if profile.initrd_path != "":
+        args += ["-initrd", profile.initrd_path]
+    if profile.dtb_path != "":
+        args += ["-dtb", profile.dtb_path]
+    if profile.disk_path != "":
+        args += ["-drive", "file=" + profile.disk_path +
+                 ",if=virtio,format=" + profile.disk_format]
+    if profile.system_image_path != "":
+        args += ["-drive", "file=" + profile.system_image_path +
+                 ",if=virtio,format=raw,readonly=on"]
+    if profile.data_path != "":
+        args += ["-drive", "file=" + profile.data_path +
+                 ",if=virtio,format=" + profile.data_format]
+    if profile.iso_path != "":
+        args += ["-cdrom", profile.iso_path]
+
+    if profile.network_mode == "none":
+        args += ["-nic", "none"]
+    elif profile.network_mode == "lan":
+        args += ["-nic", "bridge,br=" + profile.network_interface + ",model=virtio-net-pci"]
+    else:
+        nic: str = "user,model=virtio-net-pci"
+        index: int = 0
+        while index < len(profile.forwards):
+            nic += ",hostfwd=" + _forward_value(profile.forwards[index])
+            index += 1
+        args += ["-nic", nic]
+
+    if profile.qmp_path != "":
+        args += ["-qmp", "unix:" + profile.qmp_path + ",server=on,wait=off"]
+    if profile.serial_path != "":
+        args += ["-serial", "unix:" + profile.serial_path + ",server=on,wait=off"]
+    args += ["-display", "none"]
+    return VmLaunchPlan(executable, args)

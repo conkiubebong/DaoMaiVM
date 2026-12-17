@@ -1,0 +1,13 @@
+"""DaoMaiVM's Tigr-only smoke for the installed tigr-anything core."""
+
+from anything import Difference, compare_result, first_difference
+
+
+same: list[int] = [7, 0, 255]
+changed: list[int] = [7, 1, 255]
+assert first_difference(same, same) == -1
+assert first_difference(same, changed) == 1
+result: Difference = compare_result(0, 0, same, changed, [], [])
+assert result.channel == "stdout"
+assert result.offset == 1
+print("test_tigr_anything: ok")

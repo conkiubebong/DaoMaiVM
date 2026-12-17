@@ -1,0 +1,77 @@
+"""VM lifecycle state machine independent of any concrete backend."""
+
+VM_STOPPED = "stopped"
+VM_STARTING = "starting"
+VM_RUNNING = "running"
+VM_PAUSED = "paused"
+VM_STOPPING = "stopping"
+VM_ERROR = "error"
+
+
+class VmEvent:
+    kind: str
+    detail: str
+
+    def __init__(self, kind: str, detail: str) -> None:
+        self.kind = kind
+        self.detail = detail
+
+
+class VmSession:
+    vm_id: str
+    state: str
+    last_error: str
+
+    def __init__(self, vm_id: str) -> None:
+        if vm_id == "":
+            raise ValueError("vm_id must not be empty")
+        self.vm_id = vm_id
+        self.state = VM_STOPPED
+        self.last_error = ""
+
+    def _event(self, kind: str, detail: str) -> VmEvent:
+        return VmEvent(kind, detail)
+
+    def start(self) -> VmEvent:
+        if self.state not in [VM_STOPPED, VM_ERROR]:
+            raise ValueError("start is invalid from " + self.state)
+        self.last_error = ""
+        self.state = VM_STARTING
+        return self._event("starting", self.vm_id)
+
+    def mark_running(self) -> VmEvent:
+        if self.state != VM_STARTING:
+            raise ValueError("running is invalid from " + self.state)
+        self.state = VM_RUNNING
+        return self._event("running", self.vm_id)
+
+    def pause(self) -> VmEvent:
+        if self.state != VM_RUNNING:
+            raise ValueError("pause is invalid from " + self.state)
+        self.state = VM_PAUSED
+        return self._event("paused", self.vm_id)
+
+    def resume(self) -> VmEvent:
+        if self.state != VM_PAUSED:
+            raise ValueError("resume is invalid from " + self.state)
+        self.state = VM_RUNNING
+        return self._event("running", self.vm_id)
+
+    def stop(self) -> VmEvent:
+        if self.state not in [VM_STARTING, VM_RUNNING, VM_PAUSED, VM_ERROR]:
+            raise ValueError("stop is invalid from " + self.state)
+        self.state = VM_STOPPING
+        return self._event("stopping", self.vm_id)
+
+    def mark_stopped(self) -> VmEvent:
+        if self.state != VM_STOPPING:
+            raise ValueError("stopped is invalid from " + self.state)
+        self.state = VM_STOPPED
+        return self._event("stopped", self.vm_id)
+
+    def fail(self, detail: str) -> VmEvent:
+        if self.state not in [VM_STARTING, VM_RUNNING, VM_PAUSED, VM_STOPPING]:
+            raise ValueError("failure is invalid from " + self.state)
+        self.last_error = detail
+        self.state = VM_ERROR
+        return self._event("error", detail)

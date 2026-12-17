@@ -1,0 +1,349 @@
+"""Windows lifecycle runtime owned by the MCP companion process."""
+
+from control.discovery_windows import find_compatibility_backend, find_image_tool, find_native_microvm, find_native_microvm_alt
+from control.manager import VmManager
+from control.process_windows import WindowsProcessSession
+from control.qmp_transport import qmp_action
+from control.launch import build_resolved_launch_plan
+from control.native_microvm_control import build_native_stop_plan
+from control.cloud_hypervisor_api import build_cloud_hypervisor_request
+from control.cloud_hypervisor_http import CloudHypervisorTransport
+from control.profile import PortForward, validate_profile
+from control.ports import first_free_port, validate_port
+from control.storage import VmStorageSpec, clone_data_disk, clone_vm_profile, create_data_disk, resize_data_disk
+from control.storage_windows import create_cow_overlay, resize_cow_overlay, validate_mcp_clone_target_windows
+from control.workspace_windows import save_workspace
+from tigrfs_windows import exists, remove_file
+from tigr_net import interface_by_name
+
+
+def _cloud_api_ready(socket_path: str) -> bool:
+    try:
+        transport = CloudHypervisorTransport(socket_path)
+        try:
+            response = transport.request(build_cloud_hypervisor_request("vmm.ping"))
+            return response.status == 200
+        finally:
+            transport.close()
+    except ValueError:
+        return False
+
+
+class WindowsMcpRuntime:
+    manager: VmManager
+    vm_id: str
+    process: WindowsProcessSession
+    processes: list[WindowsProcessSession]
+
+    workspace_path: str
+
+    def __init__(self, manager: VmManager, vm_id: str, workspace_path: str = "") -> None:
+        self.manager = manager
+        self.vm_id = vm_id
+        self.workspace_path = workspace_path
+        self.process = WindowsProcessSession(vm_id)
+        self.processes = [self.process]
+
+    def _process_for(self, vm_id: str) -> WindowsProcessSession:
+        for process in self.processes:
+            if process.session.vm_id == vm_id:
+                return process
+        process = WindowsProcessSession(vm_id)
+        self.processes.append(process)
+        return process
+
+    def _stop_native_control(self, executable: str, control_path: str) -> bool:
+        """Ask the native VMM to stop through a bounded typed child."""
+        try:
+            command = WindowsProcessSession("native-control-stop")
+            event = command.start_plan(build_native_stop_plan(executable, control_path), 65536)
+            if event.kind == "error":
+                return False
+            attempt: int = 0
+            while attempt < 40:
+                event = command.pump(50)
+                if event.kind == "stopped":
+                    return event.exit_code == 0
+                if event.kind == "error":
+                    break
+                attempt += 1
+            command.stop()
+        except ValueError:
+            return False
+        return False
+
+    def start(self) -> str:
+        return self.start_for(self.vm_id)
+
+    def start_for(self, requested_vm_id: str) -> str:
+        try:
+            record = self.manager.get(requested_vm_id)
+        except ValueError as error:
+            return "error: " + str(error)
+        backend: str = record.resolution.backend
+        if backend == "native-microvm":
+            executable = find_native_microvm()
+        elif backend == "native-microvm-alt":
+            executable = find_native_microvm_alt()
+        else:
+            executable = find_compatibility_backend(record.profile.arch)
+        if executable == "":
+            return "error: no compatible backend executable was found"
+        process = self._process_for(requested_vm_id)
+        self.manager.start_requested(requested_vm_id)
+        plan = build_resolved_launch_plan(record.profile, backend, executable,
+                                          record.resolution.acceleration,
+                                          record.profile.qmp_path)
+        event = process.start_plan(plan, 1048576)
+        if event.kind == "error":
+            self.manager.process_failed(requested_vm_id, event.error)
+            return "error: " + event.error
+        self.manager.process_started(requested_vm_id)
+        ready: bool = record.profile.qmp_path == ""
+        if backend == "native-microvm":
+            # Windows native control uses a named pipe, so the Unix-socket
+            # existence/QMP probe below cannot be used. Require the process to
+            # survive a bounded liveness check before reporting started.
+            event = process.pump(100)
+            ready = event.kind != "stopped" and event.kind != "error"
+            if not ready:
+                process.stop()
+                self.manager.process_failed(requested_vm_id,
+                                            "native VM exited before the bounded start check")
+                return "error: native VM exited before the bounded start check"
+        if backend == "native-microvm-alt" and record.profile.qmp_path != "":
+            ready = _cloud_api_ready(record.profile.qmp_path)
+        attempt: int = 0
+        while attempt < 100:
+            if backend == "native-microvm":
+                break
+            if backend == "native-microvm-alt":
+                if not ready and record.profile.qmp_path != "":
+                    ready = _cloud_api_ready(record.profile.qmp_path)
+                if ready: break
+            elif record.profile.qmp_path != "" and exists(record.profile.qmp_path):
+                probe: str = qmp_action(record.profile.qmp_path, "query-status", attempt + 1000)
+                if probe == "return":
+                    ready = True
+                    break
+            event = process.pump(20)
+            if event.kind == "stopped" or event.kind == "error":
+                break
+            attempt += 1
+        if not ready:
+            process.stop()
+            if record.session.state != "stopped":
+                self.manager.process_stopped(requested_vm_id)
+            return "error: control socket did not become ready"
+        return "started"
+
+    def stop(self) -> str:
+        return self.stop_for(self.vm_id)
+
+    def stop_all(self) -> None:
+        """Reap every child before the MCP companion exits."""
+        index: int = 0
+        while index < len(self.processes):
+            vm_id = self.processes[index].session.vm_id
+            self.stop_for(vm_id)
+            index += 1
+
+    def stop_for(self, requested_vm_id: str) -> str:
+        try:
+            record = self.manager.get(requested_vm_id)
+        except ValueError as error:
+            return "error: " + str(error)
+        process = self._process_for(requested_vm_id)
+        if record.resolution.backend == "native-microvm":
+            executable = find_native_microvm()
+            if executable != "" and record.profile.qmp_path != "":
+                self._stop_native_control(executable, record.profile.qmp_path)
+        process.stop()
+        if record.session.state != "stopped":
+            self.manager.process_stopped(requested_vm_id)
+        return "stopped"
+
+    def create_data(self) -> str:
+        """Create the configured private data disk; never accepts a host path."""
+        return self.create_data_for(self.vm_id)
+
+    def create_data_for(self, requested_vm_id: str) -> str:
+        try:
+            record = self.manager.get(requested_vm_id)
+        except ValueError as error:
+            return "error: " + str(error)
+        if record.session.state != "stopped":
+            return "error: stop the VM before creating data"
+        if record.profile.system_image_path == "" or record.profile.data_path == "":
+            return "error: VM has no shared system image and private data path"
+        try:
+            create_data_disk(VmStorageSpec(record.profile.system_image_path,
+                                           record.profile.data_path,
+                                           record.profile.data_size_mb))
+        except ValueError as error:
+            return "error: " + str(error)
+        return "data disk created"
+
+    def resize_data_for(self, requested_vm_id: str, requested_size_mb: int) -> str:
+        """Resize an existing raw data disk while its VM is stopped."""
+        try:
+            record = self.manager.get(requested_vm_id)
+        except ValueError as error:
+            return "error: " + str(error)
+        if record.session.state != "stopped":
+            return "error: stop the VM before resizing data"
+        if record.profile.data_path == "":
+            return "error: VM has no private data path"
+        try:
+            if record.profile.data_format == "raw":
+                resize_data_disk(record.profile.data_path, requested_size_mb)
+            elif record.profile.data_format == "qcow2":
+                image_tool = find_image_tool()
+                if image_tool == "":
+                    return "error: COW image utility is unavailable"
+                resize_cow_overlay(image_tool, record.profile.data_path,
+                                   record.profile.data_size_mb, requested_size_mb)
+            else:
+                return "error: unsupported data format for resize"
+            record.profile.data_size_mb = requested_size_mb
+            validate_profile(record.profile)
+            if self.workspace_path != "": save_workspace(self.workspace_path, self.manager)
+        except ValueError as error:
+            return "error: " + str(error)
+        return "data disk resized:" + str(requested_size_mb) + "MB"
+
+    def clone_vm(self, source_vm_id: str, new_id: str, new_name: str,
+                 new_data_path: str, requested_size_mb: int = 0,
+                 mode: str = "full") -> str:
+        try:
+            source = self.manager.get(source_vm_id)
+        except ValueError as error:
+            return "error: " + str(error)
+        if source.session.state != "stopped":
+            return "error: stop the source VM before cloning"
+        if new_id == "" or new_name == "" or new_data_path == "":
+            return "error: clone id, name and data path are required"
+        if mode not in ["full", "cow"]:
+            return "error: clone mode must be full or cow"
+        used_ports: list[int] = []
+        for record in self.manager.records:
+            for forward in record.profile.forwards:
+                used_ports.append(forward.host_port)
+        new_port: int = first_free_port(used_ports, 22022)
+        new_qmp: str = "work\\" + new_id + ".qmp"
+        registered: bool = False
+        try:
+            validate_mcp_clone_target_windows(source.profile.data_path, new_data_path)
+            clone = clone_vm_profile(source.profile, new_id, new_name, new_data_path,
+                                     new_qmp, requested_size_mb, new_port,
+                                     "work\\" + new_id + ".serial")
+            if exists(new_data_path):
+                return "error: clone data path already exists"
+            size: int = clone.data_size_mb
+            if size <= 0:
+                return "error: source data size is not configured"
+            if mode == "cow":
+                if source.profile.data_path == "" or not exists(source.profile.data_path):
+                    return "error: COW requires an existing source data disk"
+                image_tool = find_image_tool()
+                if image_tool == "":
+                    return "error: COW image utility is unavailable"
+                create_cow_overlay(image_tool, source.profile.data_path,
+                                   new_data_path, size, source.profile.data_format)
+                clone.data_format = "qcow2"
+            elif source.profile.data_path != "" and exists(source.profile.data_path):
+                clone_data_disk(source.profile.data_path, new_data_path, size)
+            else:
+                create_data_disk(VmStorageSpec(clone.system_image_path,
+                                               new_data_path, size))
+            self.manager.register_clone_profile(source_vm_id, clone)
+            registered = True
+            if self.workspace_path != "": save_workspace(self.workspace_path, self.manager)
+            return "cloned:" + new_id
+        except ValueError as error:
+            if registered:
+                self.manager.unregister(new_id)
+            if exists(new_data_path):
+                remove_file(new_data_path)
+            return "error: " + str(error)
+
+    def set_network_for(self, requested_vm_id: str, mode: str,
+                        interface: str) -> str:
+        try:
+            record = self.manager.get(requested_vm_id)
+        except ValueError as error:
+            return "error: " + str(error)
+        if record.session.state != "stopped":
+            return "error: stop the VM before changing its network"
+        if mode not in ["nat", "none", "lan"]:
+            return "error: network mode must be nat, none or lan"
+        if mode == "lan" and interface == "":
+            return "error: LAN interface is required"
+        if "\0" in interface or "," in interface:
+            return "error: LAN interface contains an invalid character"
+        if mode == "lan" and interface_by_name(interface).index == 0:
+            return "error: LAN interface was not found on this host"
+        record.profile.network_mode = mode
+        record.profile.network_interface = interface if mode == "lan" else ""
+        try:
+            validate_profile(record.profile)
+            if self.workspace_path != "": save_workspace(self.workspace_path, self.manager)
+        except ValueError as error:
+            return "error: " + str(error)
+        return "network set:" + mode
+
+    def add_forward_for(self, requested_vm_id: str, protocol: str,
+                        host_address: str, host_port: int,
+                        guest_port: int) -> str:
+        """Add one bounded localhost forward to a stopped VM."""
+        try:
+            record = self.manager.get(requested_vm_id)
+        except ValueError as error:
+            return "error: " + str(error)
+        if record.session.state != "stopped":
+            return "error: stop the VM before changing port forwards"
+        if protocol not in ["tcp", "udp"]:
+            return "error: forward protocol must be tcp or udp"
+        if host_address != "127.0.0.1" and host_address != "localhost":
+            return "error: host forward address must be loopback"
+        normalized_host_address: str = "127.0.0.1" if host_address == "localhost" else host_address
+        try:
+            validate_port(host_port)
+            validate_port(guest_port)
+        except ValueError as error:
+            return "error: " + str(error)
+        for candidate in self.manager.records:
+            for forward in candidate.profile.forwards:
+                if (forward.protocol == protocol and
+                        (forward.host_address == normalized_host_address or
+                         (forward.host_address == "localhost" and normalized_host_address == "127.0.0.1")) and
+                        forward.host_port == host_port):
+                    return "error: host port is already assigned"
+        record.profile.forwards.append(PortForward(protocol, normalized_host_address,
+                                                   host_port, guest_port))
+        try:
+            validate_profile(record.profile)
+            if self.workspace_path != "": save_workspace(self.workspace_path, self.manager)
+        except ValueError as error:
+            record.profile.forwards.pop()
+            return "error: " + str(error)
+        return "forward added:" + protocol + ":" + str(host_port) + "->" + str(guest_port)
+
+    def remove_forward_for(self, requested_vm_id: str, index: int) -> str:
+        """Remove one forward by bounded profile index while stopped."""
+        try:
+            record = self.manager.get(requested_vm_id)
+        except ValueError as error:
+            return "error: " + str(error)
+        if record.session.state != "stopped":
+            return "error: stop the VM before changing port forwards"
+        if index < 0 or index >= len(record.profile.forwards):
+            return "error: forward index is out of range"
+        removed = record.profile.forwards.pop(index)
+        try:
+            validate_profile(record.profile)
+            if self.workspace_path != "": save_workspace(self.workspace_path, self.manager)
+        except ValueError as error:
+            record.profile.forwards.insert(index, removed)
+            return "error: " + str(error)
+        return "forward removed:" + str(index)

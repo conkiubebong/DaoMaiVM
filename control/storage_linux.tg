@@ -1,0 +1,66 @@
+"""Bounded Linux raw-data storage operations for per-VM private disks."""
+
+from tigrfs_linux import copy_file, create_dir_all, exists, file_size, truncate, write_file
+
+
+MAX_DATA_SIZE_MB: int = 1048576
+MIN_DATA_SIZE_MB: int = 128
+
+
+def _parent(path: str) -> str:
+    separator: int = path.rfind("/")
+    if separator <= 0:
+        return ""
+    return path[:separator]
+
+
+def _validate(system_image_path: str, data_path: str, data_size_mb: int) -> None:
+    if system_image_path == "" or data_path == "":
+        raise ValueError("system and data paths are required")
+    if system_image_path == data_path:
+        raise ValueError("system and data paths must differ")
+    if data_size_mb < MIN_DATA_SIZE_MB or data_size_mb > MAX_DATA_SIZE_MB:
+        raise ValueError("data size is outside the supported range")
+
+
+def create_data_disk_linux(system_image_path: str, data_path: str,
+                           data_size_mb: int) -> None:
+    _validate(system_image_path, data_path, data_size_mb)
+    if exists(data_path):
+        raise ValueError("data disk already exists")
+    parent: str = _parent(data_path)
+    if parent != "":
+        create_dir_all(parent)
+    write_file(data_path, [])
+    truncate(data_path, data_size_mb * 1048576)
+
+
+def resize_data_disk_linux(data_path: str, data_size_mb: int) -> None:
+    if data_path == "":
+        raise ValueError("data path is required")
+    if data_size_mb < MIN_DATA_SIZE_MB or data_size_mb > MAX_DATA_SIZE_MB:
+        raise ValueError("data size is outside the supported range")
+    if not exists(data_path):
+        raise ValueError("data disk does not exist")
+    requested_bytes: int = data_size_mb * 1048576
+    if requested_bytes < file_size(data_path):
+        raise ValueError("raw resize can only grow the data disk")
+    truncate(data_path, requested_bytes)
+
+
+def clone_data_disk_linux(source: str, target: str, data_size_mb: int = 0) -> None:
+    if source == "" or target == "" or source == target:
+        raise ValueError("clone paths are invalid")
+    if not exists(source) or file_size(source) <= 0:
+        raise ValueError("source data disk does not exist")
+    if data_size_mb != 0 and (data_size_mb < MIN_DATA_SIZE_MB or
+                              data_size_mb > MAX_DATA_SIZE_MB):
+        raise ValueError("clone data size is outside the supported range")
+    if data_size_mb != 0 and data_size_mb * 1048576 < file_size(source):
+        raise ValueError("raw clone can only grow or keep the source size")
+    parent: str = _parent(target)
+    if parent != "":
+        create_dir_all(parent)
+    copy_file(source, target)
+    if data_size_mb != 0:
+        truncate(target, data_size_mb * 1048576)

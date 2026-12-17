@@ -1,0 +1,52 @@
+"""DaoMaiVM Linux MCP stdio companion."""
+
+import sys
+from control.backend import HostCapabilities
+from control.discovery_linux import has_kvm_linux
+from control.manager import VmManager
+from control.mcp_linux_protocol import handle_linux_mcp_line
+from control.mcp_linux_runtime import LinuxMcpRuntime
+from control.profile import PortForward, VmProfile
+from control.workspace_linux import load_workspace_linux
+from desktop.mcp_stdin_linux import prepare_input, read_byte
+
+MCP_FRAME_LIMIT: int = 65536
+
+
+def _serve() -> None:
+    # Native Tigr exposes argv without the executable at index zero on Linux.
+    workspace_path: str = sys.argv[0] if len(sys.argv) > 0 else ""
+    vm_id: str = sys.argv[1] if len(sys.argv) > 1 else "vm-1"
+    executable: str = sys.argv[2] if len(sys.argv) > 2 else ""
+    manager = VmManager()
+    host = HostCapabilities("linux", "x86_64", False, False, executable != "", False,
+                            has_kvm_linux(), False, False)
+    profile = VmProfile(vm_id, "MCP VM", "x86_64", "q35", 1024, 2, "", "", "raw", "", "nat", "", "", [PortForward("tcp", "127.0.0.1", 22022, 22)])
+    for candidate in load_workspace_linux(workspace_path):
+        if candidate.id == vm_id: profile = candidate
+    manager.register(profile, host, profile.guest, "iso", False, True)
+    runtime = LinuxMcpRuntime(manager, vm_id, executable, workspace_path)
+    prepare_input()
+    frame: list[u8] = []
+    overflow: bool = False
+    while True:
+        byte = read_byte()
+        if byte < 0:
+            runtime.stop_all()
+            return
+        if byte == 10:
+            if overflow:
+                reply = '{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"frame too long"}}'
+            else:
+                frame.append(u8(0))
+                reply = handle_linux_mcp_line(frame.decode_utf8().strip(), manager, runtime)
+            if reply != "": print(reply)
+            frame = []
+            overflow = False
+        elif len(frame) < MCP_FRAME_LIMIT:
+            frame.append(u8(byte))
+        else:
+            overflow = True
+
+
+_serve()

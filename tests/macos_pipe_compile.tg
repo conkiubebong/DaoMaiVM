@@ -1,0 +1,11 @@
+from control.macos_pipe_process_light import DarwinPipeChild, spawn_capture
+
+
+child = DarwinPipeChild()
+assert child.pid == 0
+assert child.read_fd == -1
+assert child.exit_code == -1
+assert len(child.take_output()) == 0
+probe = spawn_capture("", [], 65536)
+assert not probe.running
+print("macos_pipe_compile: ok")

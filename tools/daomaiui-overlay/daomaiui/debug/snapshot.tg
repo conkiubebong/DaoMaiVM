@@ -1,0 +1,255 @@
+"""Read-only JSON snapshot of the last finished frame of a `Ui`.
+
+Only imported when a program asks for it: the core does not depend on it."""
+
+from daomaiui.core.context import Ui, DUI_SENSE_CLICK, DUI_SENSE_DRAG, DUI_SENSE_FOCUS
+from daomaiui.core.types import DUI_CMD_CLIP, DUI_CMD_TEXT
+
+
+def dui_debug_json_str(s: str) -> str:
+    out: list[str] = ['"']
+    for ch in s:
+        c = ord(ch)
+        if ch == '"' or ch == "\\":
+            out.append("\\" + ch)
+        elif c == 10:
+            out.append("\\n")
+        elif c == 13:
+            out.append("\\r")
+        elif c == 9:
+            out.append("\\t")
+        elif c < 32:
+            digits = "0123456789abcdef"
+            out.append("\\u00" + digits[c // 16] + digits[c % 16])
+        else:
+            out.append(ch)
+    out.append('"')
+    return "".join(out)
+
+
+def _bool(v: bool) -> str:
+    if v:
+        return "true"
+    return "false"
+
+
+def _rect(x: int, y: int, w: int, h: int) -> str:
+    return '"x":' + str(x) + ',"y":' + str(y) + ',"w":' + str(w) + ',"h":' + str(h)
+
+
+def dui_debug_snapshot(ui: Ui) -> str:
+    """The widgets and visible text of the last frame, in device pixels. Call it
+    between `end_frame` and the next `begin_frame`. Password fields appear as
+    they are painted (masked). Text under a transform is reported in its
+    untransformed coordinates."""
+    assert not ui.in_frame, "dui_debug_snapshot needs a finished frame"
+    # kind, label and state are recorded only while `ui.inspect` is on
+
+    # visible text runs: (string index, x, y, w, h)
+    runs: list[int] = []
+    cx = 0
+    cy = 0
+    cw = ui.screen_w
+    ch = ui.screen_h
+    i = 0
+    n = len(ui.draw.cmds)
+    while i < n:
+        kind = ui.draw.cmds[i]
+        x = ui.draw.cmds[i + 1]
+        y = ui.draw.cmds[i + 2]
+        w = ui.draw.cmds[i + 3]
+        h = ui.draw.cmds[i + 4]
+        if kind == DUI_CMD_CLIP:
+            cx = x
+            cy = y
+            cw = w
+            ch = h
+        elif kind == DUI_CMD_TEXT:
+            if x < cx + cw and y < cy + ch and x + w > cx and y + h > cy:
+                runs.append(ui.draw.cmds[i + 6])
+                runs.append(x)
+                runs.append(y)
+                runs.append(w)
+                runs.append(h)
+        i += 8
+
+    texts: list[str] = []
+    r = 0
+    while r < len(runs):
+        s = ui.draw.strs[runs[r]]
+        texts.append('{"text":' + dui_debug_json_str(s) + "," + _rect(runs[r + 1], runs[r + 2], runs[r + 3], runs[r + 4]) + "}")
+        r += 5
+
+    widgets: list[str] = []
+    k = 0
+    while k < len(ui.hits):
+        wid = ui.hits[k]
+        x = ui.hits[k + 1]
+        y = ui.hits[k + 2]
+        w = ui.hits[k + 3]
+        h = ui.hits[k + 4]
+        sense = ui.hits[k + 5] % 256
+        inside: list[str] = []
+        r = 0
+        while r < len(runs):
+            mx = runs[r + 1] + runs[r + 3] // 2
+            my = runs[r + 2] + runs[r + 4] // 2
+            if mx >= x and my >= y and mx < x + w and my < y + h:
+                inside.append(dui_debug_json_str(ui.draw.strs[runs[r]]))
+            r += 5
+        name = ""
+        r = 0
+        while r < len(ui.kind_ids):
+            if ui.kind_ids[r] == wid:
+                name = ui.kinds[r]
+            r += 1
+        if name == "":
+            name = "unknown"
+        label = ""
+        r = 0
+        while r < len(ui.label_ids):
+            if ui.label_ids[r] == wid:
+                label = ui.labels[r]
+            r += 1
+        # one JSON value per key, a later report replacing an earlier one; a key
+        # ending in "[]" is an array and collects its items
+        keys: list[str] = []
+        values: list[str] = []
+        enabled = True
+        r = 0
+        while r < len(ui.val_ids):
+            if ui.val_ids[r] == wid:
+                key = ui.val_keys[r]
+                if key == "enabled":
+                    enabled = False
+                else:
+                    value = ui.vals[r]
+                    if ui.val_text[r]:
+                        value = dui_debug_json_str(value)
+                    at = 0
+                    while at < len(keys) and keys[at] != key:
+                        at += 1
+                    if at == len(keys):
+                        keys.append(key)
+                        values.append("")
+                    if key.endswith("[]") and value != "":
+                        if values[at] != "":
+                            value = values[at] + "," + value
+                    values[at] = value
+            r += 1
+        state: list[str] = []
+        r = 0
+        while r < len(keys):
+            key = keys[r]
+            if key.endswith("[]"):
+                state.append(dui_debug_json_str(key[0:len(key) - 2]) + ":[" + values[r] + "]")
+            else:
+                state.append(dui_debug_json_str(key) + ":" + values[r])
+            r += 1
+        item = '{"id":' + str(wid) + ',"kind":' + dui_debug_json_str(name) + ',"label":' + dui_debug_json_str(label) + "," + _rect(x, y, w, h)
+        item += ',"enabled":' + _bool(enabled)
+        item += ',"state":{' + ",".join(state) + "}"
+        item += ',"layer":' + str(ui.hit_keys[k // 6])
+        item += ',"click":' + _bool((sense & DUI_SENSE_CLICK) != 0)
+        item += ',"drag":' + _bool((sense & DUI_SENSE_DRAG) != 0)
+        item += ',"focusable":' + _bool((sense & DUI_SENSE_FOCUS) != 0)
+        item += ',"hovered":' + _bool(ui.hot_id == wid)
+        item += ',"active":' + _bool(ui.active_id == wid)
+        item += ',"focused":' + _bool(ui.focus_id == wid)
+        item += ',"texts":[' + ",".join(inside) + "]}"
+        widgets.append(item)
+        k += 6
+
+    head = '{"frame":' + str(ui.frame_no)
+    head += ',"screen":{"w":' + str(ui.screen_w) + ',"h":' + str(ui.screen_h) + ',"scale_permille":' + str(ui.scale_permille) + "}"
+    head += ',"pointer":{"x":' + str(ui.pointer_x) + ',"y":' + str(ui.pointer_y) + ',"present":' + _bool(ui.pointer_present) + "}"
+    head += ',"id_clashes":' + str(ui.id_clashes)
+    return head + ',"widgets":[' + ",".join(widgets) + '],"texts":[' + ",".join(texts) + "]}"
+
+
+def dui_debug_accessibility_tree(ui: Ui, max_nodes: int = 128) -> str:
+    """Return the bounded native role/name/state contract used by Web MCP."""
+    assert not ui.in_frame, "dui_debug_accessibility_tree needs a finished frame"
+    if max_nodes < 1:
+        max_nodes = 128
+    if max_nodes > 256:
+        max_nodes = 256
+    nodes: list[str] = []
+    i = 0
+    while i < len(ui.hits) and i // 6 < max_nodes:
+        wid = ui.hits[i]
+        kind = "unknown"
+        j = 0
+        while j < len(ui.kind_ids):
+            if ui.kind_ids[j] == wid:
+                kind = ui.kinds[j]
+                break
+            j += 1
+        label = ""
+        j = 0
+        while j < len(ui.label_ids):
+            if ui.label_ids[j] == wid:
+                label = ui.labels[j]
+                break
+            j += 1
+        lower = kind.lower()
+        role = "generic"
+        if lower.find("button") >= 0:
+            role = "button"
+        elif lower.find("check") >= 0 or lower.find("toggle") >= 0:
+            role = "checkbox"
+        elif lower.find("slider") >= 0 or lower.find("dial") >= 0:
+            role = "slider"
+        elif lower.find("edit") >= 0 or lower.find("input") >= 0:
+            role = "textbox"
+        elif lower.find("label") >= 0 or lower.find("text") >= 0:
+            role = "text"
+        enabled = True
+        j = 0
+        while j < len(ui.val_ids):
+            if ui.val_ids[j] == wid and ui.val_keys[j] == "enabled":
+                enabled = False
+                break
+            j += 1
+        nodes.append('{"id":' + dui_debug_json_str(str(wid)) + ',"role":' + dui_debug_json_str(role)
+            + ',"name":' + dui_debug_json_str(label) + ',"disabled":' + _bool(not enabled)
+            + ',"focused":' + _bool(ui.focus_id == wid) + ',"pressed":' + _bool(ui.active_id == wid)
+            + ',"visible":true}')
+        i += 6
+    truncated = i < len(ui.hits)
+    return '{"schema":"tigr-ui-accessibility/1","nodes":[' + ",".join(nodes) + '],"truncated":' + _bool(truncated) + '}'
+
+
+def dui_debug_events(ui: Ui) -> str:
+    """Return the current bounded input-event batch and secondary-click state."""
+    count = len(ui.events)
+    if count > 256:
+        count = 256
+    values: list[str] = []
+    index = 0
+    while index < count:
+        values.append(str(ui.events[index]))
+        index += 1
+    return '{"frame":' + str(ui.frame_no) + ',"events":[' + ",".join(values) + \
+        '],"secondary":{"id":' + str(ui.sec_clicked_id) + ',"x":' + str(ui.sec_x) + \
+        ',"y":' + str(ui.sec_y) + '}}'
+
+
+def dui_debug_pick(ui: Ui, x: int, y: int) -> str:
+    """Return the top-most hit rectangle at a device-pixel coordinate."""
+    best = -1
+    index = 0
+    while index + 5 < len(ui.hits):
+        hx = ui.hits[index + 1]
+        hy = ui.hits[index + 2]
+        hw = ui.hits[index + 3]
+        hh = ui.hits[index + 4]
+        if x >= hx and y >= hy and x < hx + hw and y < hy + hh:
+            best = index
+        index += 6
+    if best < 0:
+        return '{"x":' + str(x) + ',"y":' + str(y) + ',"node":null}'
+    return '{"x":' + str(x) + ',"y":' + str(y) + ',"node":{"id":' + str(ui.hits[best]) + \
+        ',"bounds":{"x":' + str(ui.hits[best + 1]) + ',"y":' + str(ui.hits[best + 2]) + \
+        ',"w":' + str(ui.hits[best + 3]) + ',"h":' + str(ui.hits[best + 4]) + \
+        '},"sense":' + str(ui.hits[best + 5] % 256) + '}}'

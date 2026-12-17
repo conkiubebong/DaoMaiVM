@@ -1,0 +1,54 @@
+"""Allowlisted Cloud Hypervisor REST request plans.
+
+The transport is intentionally separate.  A caller may send these plans over
+the local Unix API socket, but cannot select an arbitrary HTTP path or method.
+"""
+
+from tigr_json import parse_object
+
+
+class CloudHypervisorRequest:
+    method: str
+    path: str
+    body: str
+
+    def __init__(self, method: str, path: str, body: str) -> None:
+        self.method = method
+        self.path = path
+        self.body = body
+
+
+def _action_path(action: str) -> str:
+    if action == "vmm.ping": return "/api/v1/vmm.ping"
+    if action == "vmm.shutdown": return "/api/v1/vmm.shutdown"
+    if action == "vm.info": return "/api/v1/vm.info"
+    if action == "vm.create": return "/api/v1/vm.create"
+    if action == "vm.delete": return "/api/v1/vm.delete"
+    if action == "vm.boot": return "/api/v1/vm.boot"
+    if action == "vm.pause": return "/api/v1/vm.pause"
+    if action == "vm.resume": return "/api/v1/vm.resume"
+    if action == "vm.shutdown": return "/api/v1/vm.shutdown"
+    if action == "vm.reboot": return "/api/v1/vm.reboot"
+    if action == "vm.resize": return "/api/v1/vm.resize"
+    if action == "vm.resize-disk": return "/api/v1/vm.resize-disk"
+    if action == "vm.add-disk": return "/api/v1/vm.add-disk"
+    if action == "vm.add-net": return "/api/v1/vm.add-net"
+    if action == "vm.snapshot": return "/api/v1/vm.snapshot"
+    if action == "vm.restore": return "/api/v1/vm.restore"
+    raise ValueError("Cloud Hypervisor action is not allowlisted")
+
+
+def build_cloud_hypervisor_request(action: str, body: str = "") -> CloudHypervisorRequest:
+    path = _action_path(action)
+    method: str = "GET" if action == "vmm.ping" or action == "vm.info" else "PUT"
+    requires_body: bool = (action == "vm.create" or action == "vm.resize" or
+                           action == "vm.resize-disk" or action == "vm.add-disk" or
+                           action == "vm.add-net" or action == "vm.snapshot" or
+                           action == "vm.restore")
+    if requires_body and body == "":
+        raise ValueError("Cloud Hypervisor action requires a JSON body")
+    if body != "":
+        parsed = parse_object(body)
+        if parsed.error_code != 0:
+            raise ValueError("Cloud Hypervisor body must be a JSON object")
+    return CloudHypervisorRequest(method, path, body)

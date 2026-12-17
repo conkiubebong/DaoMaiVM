@@ -1,0 +1,55 @@
+"""Bounded local HTTP transport for Cloud Hypervisor's Unix API socket."""
+
+from tigr_net import Conn, dial_unix, now_ms, sleep_ms
+from tigr_net._buf import zeros
+from control.cloud_hypervisor_api import CloudHypervisorRequest
+from control.cloud_hypervisor_http_common import CloudHypervisorResponse, MAX_RESPONSE, parse_cloud_hypervisor_response
+
+
+def _wire(request: CloudHypervisorRequest) -> str:
+    # Cloud Hypervisor's configuration JSON is generated from validated ASCII
+    # paths/integers by the current adapter. Keep this transport independent of
+    # an additional byte-string module; write_text performs UTF-8 encoding.
+    size: int = len(request.body)
+    return (request.method + " " + request.path + " HTTP/1.1\r\n" +
+            "Host: localhost\r\nConnection: close\r\n" +
+            "Content-Type: application/json\r\nContent-Length: " + str(size) +
+            "\r\n\r\n" + request.body)
+
+
+class CloudHypervisorTransport:
+    conn: Conn
+
+    def __init__(self, socket_path: str, timeout_ms: int = 1500) -> None:
+        if socket_path == "" or socket_path.find("\x00") >= 0:
+            raise ValueError("Cloud Hypervisor API socket path is invalid")
+        deadline: int = now_ms() + timeout_ms
+        self.conn = dial_unix(socket_path, 100)
+        while self.conn.err < 0 and now_ms() < deadline:
+            sleep_ms(25)
+            self.conn = dial_unix(socket_path, 100)
+        if self.conn.err < 0:
+            raise ValueError("Cloud Hypervisor API socket connection failed: " + str(self.conn.err))
+
+    def request(self, request: CloudHypervisorRequest,
+                timeout_ms: int = 1500) -> CloudHypervisorResponse:
+        if request.path.find("/api/v1/") != 0:
+            raise ValueError("Cloud Hypervisor API path is not local/allowlisted")
+        if self.conn.write_text(_wire(request)) < 0:
+            raise ValueError("Cloud Hypervisor API write failed")
+        raw: str = ""
+        self.conn.set_read_deadline(timeout_ms)
+        while len(raw) < MAX_RESPONSE:
+            buf: list[u8] = zeros(4096)
+            count: int = self.conn.read(buf, 0, len(buf))
+            if count <= 0: break
+            raw += buf[:count].decode_utf8()
+            if raw.find("\r\n\r\n") >= 0:
+                try:
+                    return parse_cloud_hypervisor_response(raw)
+                except ValueError as error:
+                    if str(error).find("incomplete") < 0: raise error
+        return parse_cloud_hypervisor_response(raw)
+
+    def close(self) -> None:
+        self.conn.close()

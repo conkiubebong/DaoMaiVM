@@ -1,0 +1,58 @@
+"""Typed launch plan for a lightweight virtio-first native microVM backend."""
+
+from control.profile import VmLaunchPlan, VmProfile, validate_profile
+
+
+def _block(path: str, root: bool, read_only: bool) -> str:
+    value: str = "path=" + path
+    if root: value += ",root=true"
+    if read_only: value += ",ro=true"
+    return value
+
+
+def build_native_microvm_plan(profile: VmProfile, executable: str,
+                              control_path: str, accelerator: str = "") -> VmLaunchPlan:
+    """Build argv for a headless kernel/rootfs profile.
+
+    The caller only selects this plan for a resolved native-microvm backend.
+    ISO/desktop profiles continue through the broad compatibility plan.
+    """
+    validate_profile(profile)
+    if profile.guest not in ["linux", "android"]:
+        raise ValueError("native microVM supports Linux or Android profiles")
+    if profile.firmware_path == "":
+        raise ValueError("native microVM requires a kernel path in firmware_path")
+    if executable == "":
+        raise ValueError("native microVM executable must not be empty")
+    # crosvm's public CLI uses -m/-c, not the similarly named options used by
+    # other VMMs. Keep this adapter contract independent from the alternate
+    # native adapter so an executable cannot receive the wrong argv dialect.
+    if profile.network_mode != "none":
+        raise ValueError("native microVM requires none networking until tap and port-forward support is verified")
+    if len(profile.forwards) > 0:
+        raise ValueError("native microVM cannot provide host forwarding without a verified network helper")
+    if accelerator == "hvf":
+        raise ValueError("native microVM does not provide an hvf adapter")
+    # crosvm accepts one initrd argument and generates the virtual-board DTB.
+    # It does not consume DaoMaiVM's extracted vendor DTB as a raw launch
+    # argument. Refuse profiles that would otherwise lose Android boot data.
+    if profile.vendor_ramdisk_path != "":
+        raise ValueError("native microVM requires the vendor ramdisk to be merged into initrd")
+    if profile.dtb_path != "":
+        raise ValueError("native microVM does not support an external DTB")
+    args: list[str] = ["run", "-m", str(profile.memory_mb) + "M",
+                       "-c", str(profile.cpus)]
+    if accelerator == "kvm" or accelerator == "whpx":
+        args += ["--hypervisor=" + accelerator]
+    if profile.system_image_path != "":
+        args += ["--block", _block(profile.system_image_path, True, True)]
+    elif profile.disk_path != "":
+        args += ["--block", _block(profile.disk_path, True, False)]
+    if profile.data_path != "":
+        args += ["--block", _block(profile.data_path, False, False)]
+    if profile.initrd_path != "":
+        args += ["--initrd", profile.initrd_path]
+    if control_path != "":
+        args += ["-s", control_path]
+    args.append(profile.firmware_path)
+    return VmLaunchPlan(executable, args)

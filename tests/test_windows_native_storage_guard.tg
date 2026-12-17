@@ -1,0 +1,15 @@
+from control.backend import HostCapabilities
+from control.manager import VmManager
+from control.profile import VmProfile
+
+
+host = HostCapabilities("windows", "x86_64", True, False, True, False, False, True, False)
+profile = VmProfile("win-native-storage", "Windows native storage guard", "x86_64", "q35", 256, 1,
+                    "", "", "raw", "kernel/Image", "none", "", "", [],
+                    "linux", "", "images/rootfs.img", "work/data.img", 512,
+                    "raw", "images/initrd.img")
+manager = VmManager()
+record = manager.register(profile, host, "linux", "kernel-rootfs", False)
+assert record.resolution.backend == "compatibility"
+assert "compatibility" in record.resolution.reason
+print("test_windows_native_storage_guard: ok")

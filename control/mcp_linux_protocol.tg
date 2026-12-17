@@ -1,0 +1,207 @@
+"""Bounded Linux MCP protocol adapter.
+
+This deliberately uses fixed string extraction instead of dynamic JSON parsing;
+the Linux SSA target currently rejects the latter in the long-lived MCP path.
+"""
+
+from control.console import build_adb_plan, build_ssh_plan
+from control.guest_exec_linux import run_guest_console_linux
+from control.manager import VmManager
+from control.mcp_linux_runtime import LinuxMcpRuntime
+from control.qmp_transport_linux_light import qmp_action_linux_light
+from control.cloud_hypervisor_api import build_cloud_hypervisor_request
+from control.cloud_hypervisor_http_linux_light import CloudHypervisorLinuxTransport
+from control.storage_plan import build_storage_plan
+from tigrfs_linux import read_dir
+
+_QMP: list[str] = ["query-status", "stop", "cont", "system_powerdown", "system_reset", "query-cpus-fast", "query-memory-size-summary"]
+
+
+def _json_string(value: str) -> str:
+    out: list[str] = ['"']
+    for char in value:
+        if char == '"': out.append('\\"')
+        elif char == '\\': out.append('\\\\')
+        elif char == '\n': out.append('\\n')
+        elif char == '\r': out.append('\\r')
+        else: out.append(char)
+    out.append('"')
+    return "".join(out)
+
+
+def _content(text: str, failed: bool = False) -> str:
+    body = '{"content":[{"type":"text","text":' + _json_string(text) + '}]'
+    if failed: body += ',"isError":true'
+    return body + '}'
+
+
+def _value(line: str, key: str) -> str:
+    marker: str = '"' + key + '"'
+    start: int = line.find(marker)
+    if start < 0: return ""
+    colon: int = line.find(":", start + len(marker))
+    if colon < 0: return ""
+    pos: int = colon + 1
+    while pos < len(line) and (line[pos] == ' ' or line[pos] == '\t'): pos += 1
+    if pos >= len(line): return ""
+    if line[pos] == '"':
+        end: int = pos + 1
+        while end < len(line):
+            if line[end] == '"' and line[end - 1] != '\\': return line[pos + 1:end]
+            end += 1
+        return ""
+    end = pos
+    while end < len(line) and line[end] != ',' and line[end] != '}' and line[end] != ' ': end += 1
+    return line[pos:end]
+
+
+def _decimal_value(value: str) -> int:
+    if value == "": return -1
+    for char in value:
+        code: int = ord(char)
+        if code < 48 or code > 57: return -1
+    return int(value)
+
+
+def _result(ident: str, body: str) -> str:
+    return '{"jsonrpc":"2.0","id":' + ident + ',"result":' + body + '}'
+
+
+def _id(line: str) -> str:
+    value = _value(line, "id")
+    return value if value != "" else "null"
+
+
+def _record(manager: VmManager, vm_id: str):
+    for item in manager.records:
+        if item.profile.id == vm_id: return item
+    return None
+
+
+def _plan_result(ident: str, plan) -> str:
+    return _result(ident, _content('{"kind":' + _json_string(plan.kind) +
+                                  ',"executable":' + _json_string(plan.executable) + '}'))
+
+
+def handle_linux_mcp_line(line: str, manager: VmManager,
+                          runtime: LinuxMcpRuntime) -> str:
+    ident = _id(line)
+    if line.find('"method":"initialize"') >= 0:
+        return _result(ident, '{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"daomaivm","version":"0.1"}}')
+    if line.find('"method":"ping"') >= 0: return _result(ident, '{}')
+    if line.find('"method":"tools/list"') >= 0:
+        return _result(ident, '{"tools":[{"name":"vm_list"},{"name":"vm_describe"},{"name":"vm_start"},{"name":"vm_stop"},{"name":"vm_qmp"},{"name":"vm_native_api"},{"name":"vm_ssh_plan"},{"name":"vm_adb_plan"},{"name":"vm_ssh_exec"},{"name":"vm_adb_exec"},{"name":"vm_network_interfaces"},{"name":"vm_storage_plan"},{"name":"vm_data_create"},{"name":"vm_data_resize"},{"name":"vm_clone"},{"name":"vm_network_set"},{"name":"vm_forward_add"},{"name":"vm_forward_remove"}]}')
+    if line.find('"method":"tools/call"') < 0: return _result(ident, _content("unknown method", True))
+    name = _value(line, "name")
+    vm_id = _value(line, "vm_id")
+    record = _record(manager, vm_id)
+    if name == "vm_list":
+        ids: list[str] = []
+        for item in manager.records: ids.append(_json_string(item.profile.id))
+        return _result(ident, _content("[" + ",".join(ids) + "]"))
+    if name == "vm_network_interfaces":
+        names: list[str] = []
+        try:
+            for entry in read_dir("/sys/class/net"):
+                if entry.name != "" and entry.name != "." and entry.name != "..":
+                    names.append(_json_string(entry.name))
+        except ValueError:
+            return _result(ident, _content("network interface listing failed", True))
+        return _result(ident, _content("[" + ",".join(names) + "]"))
+    if name == "vm_start":
+        detail = runtime.start()
+        return _result(ident, _content(detail, detail.startswith("error:")))
+    if name == "vm_stop": return _result(ident, _content(runtime.stop()))
+    if record is None: return _result(ident, _content("unknown VM id", True))
+    if name == "vm_describe":
+        return _result(ident, _content('{"id":' + _json_string(record.profile.id) +
+            ',"state":' + _json_string(record.session.state) +
+            ',"system_image_path":' + _json_string(record.profile.system_image_path) +
+            ',"data_path":' + _json_string(record.profile.data_path) +
+            ',"data_size_mb":' + str(record.profile.data_size_mb) +
+            ',"data_format":' + _json_string(record.profile.data_format) + '}'))
+    if name == "vm_qmp":
+        command = _value(line, "command")
+        if command not in _QMP: return _result(ident, _content("QMP command is not allowlisted", True))
+        detail = qmp_action_linux_light(record.profile.qmp_path, command, 1)
+        return _result(ident, _content(detail, detail.find("error") >= 0 or detail.find("failed") >= 0))
+    if name == "vm_native_api":
+        if record.resolution.backend != "native-microvm-alt":
+            return _result(ident, _content("native API is available only for the selected accelerated backend", True))
+        try:
+            request_plan = build_cloud_hypervisor_request(_value(line, "action"),
+                                                          _value(line, "body"))
+            transport = CloudHypervisorLinuxTransport(record.profile.qmp_path)
+            try:
+                response = transport.request(request_plan)
+            finally:
+                transport.close()
+            return _result(ident, _content('{"status":' + str(response.status) +
+                ',"body":' + _json_string(response.body) + '}', response.status >= 400))
+        except ValueError as error:
+            return _result(ident, _content(str(error), True))
+    if name == "vm_ssh_plan":
+        if len(record.profile.forwards) == 0: return _result(ident, _content("VM has no SSH port forward", True))
+        return _plan_result(ident, build_ssh_plan("127.0.0.1", record.profile.forwards[0].host_port, _value(line, "user"), [_value(line, "command")]))
+    if name == "vm_adb_plan":
+        return _plan_result(ident, build_adb_plan(_value(line, "serial"), [_value(line, "command")]))
+    if name == "vm_ssh_exec" or name == "vm_adb_exec":
+        try:
+            command_text = _value(line, "command")
+            if name == "vm_ssh_exec":
+                if len(record.profile.forwards) == 0:
+                    return _result(ident, _content("VM has no SSH port forward", True))
+                exec_plan = build_ssh_plan("127.0.0.1", record.profile.forwards[0].host_port,
+                                           _value(line, "user"), [command_text])
+            else:
+                exec_plan = build_adb_plan(_value(line, "serial"), [command_text])
+            result = run_guest_console_linux(exec_plan)
+            output: str = result.out_text()
+            if result.err_text() != "": output += "\n" + result.err_text()
+            if not result.started: output = result.error
+            if result.timed_out: output = "guest console timed out"
+            return _result(ident, _content(output, not result.success()))
+        except ValueError as error:
+            return _result(ident, _content(str(error), True))
+    if name == "vm_storage_plan":
+        requested = _value(line, "data_size_mb")
+        requested_size: int = _decimal_value(requested) if requested != "" else 0
+        if requested_size < 0: return _result(ident, _content("data_size_mb must be an integer", True))
+        plan = build_storage_plan(record.profile, requested_size)
+        return _result(ident, _content('{"system_image_path":' + _json_string(plan.system_image_path) + ',"data_path":' + _json_string(plan.data_path) + ',"data_size_mb":' + str(plan.data_size_mb) + ',"data_format":' + _json_string(plan.data_format) + '}'))
+    if name == "vm_data_create":
+        detail = runtime.create_data_for(vm_id)
+        return _result(ident, _content(detail, detail.startswith("error:")))
+    if name == "vm_data_resize":
+        requested = _value(line, "data_size_mb")
+        if requested == "": return _result(ident, _content("data_size_mb is required", True))
+        requested_size = _decimal_value(requested)
+        if requested_size < 0: return _result(ident, _content("data_size_mb must be an integer", True))
+        detail = runtime.resize_data_for(vm_id, requested_size)
+        return _result(ident, _content(detail, detail.startswith("error:")))
+    if name == "vm_clone":
+        new_id = _value(line, "new_id")
+        new_name = _value(line, "new_name")
+        new_data_path = _value(line, "data_path")
+        requested = _value(line, "data_size_mb")
+        requested_size = _decimal_value(requested) if requested != "" else 0
+        if requested_size < 0: return _result(ident, _content("data_size_mb must be an integer", True))
+        detail = runtime.clone_vm(vm_id, new_id, new_name, new_data_path,
+                                  requested_size)
+        return _result(ident, _content(detail, detail.startswith("error:")))
+    if name == "vm_network_set":
+        detail = runtime.set_network_for(vm_id, _value(line, "mode"),
+                                         _value(line, "interface"))
+        return _result(ident, _content(detail, detail.startswith("error:")))
+    if name == "vm_forward_add":
+        host_port = _decimal_value(_value(line, "host_port"))
+        guest_port = _decimal_value(_value(line, "guest_port"))
+        if host_port < 0 or guest_port < 0: return _result(ident, _content("ports must be integers", True))
+        detail = runtime.add_forward_for(vm_id, _value(line, "protocol"), _value(line, "host_address") if _value(line, "host_address") != "" else "127.0.0.1", host_port, guest_port)
+        return _result(ident, _content(detail, detail.startswith("error:")))
+    if name == "vm_forward_remove":
+        index = _decimal_value(_value(line, "index"))
+        if index < 0: return _result(ident, _content("index must be an integer", True))
+        detail = runtime.remove_forward_for(vm_id, index)
+        return _result(ident, _content(detail, detail.startswith("error:")))
+    return _result(ident, _content("unknown tool", True))

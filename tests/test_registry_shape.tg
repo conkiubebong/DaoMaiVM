@@ -1,0 +1,27 @@
+class RecordLike:
+    label: str
+    value: int
+
+    def __init__(self, label: str, value: int) -> None:
+        self.label = label
+        self.value = value
+
+
+class RegistryLike:
+    records: list[RecordLike]
+
+    def __init__(self) -> None:
+        self.records = []
+
+    def churn(self) -> None:
+        i: int = 0
+        while i < 1000:
+            self.records.append(RecordLike("record-" + str(i), i))
+            removed: RecordLike = self.records.pop()
+            del removed
+            i += 1
+
+
+registry = RegistryLike()
+registry.churn()
+print("test_registry_shape: ok")

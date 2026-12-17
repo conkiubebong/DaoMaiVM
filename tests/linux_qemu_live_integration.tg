@@ -1,0 +1,32 @@
+from control.process_linux import LinuxProcessSession
+from control.profile import VmProfile, build_vm_launch_plan
+from control.qmp_transport_linux_light import qmp_action_linux_light
+from tigrfs_linux import exists, remove_file
+
+
+socket_path = "/tmp/daomaivm-linux-live.qmp"
+if exists(socket_path): remove_file(socket_path)
+profile = VmProfile("linux-live", "Linux live", "x86_64", "q35", 128, 1,
+                    "", "", "raw", "", "none", socket_path, "", [])
+plan = build_vm_launch_plan(profile, "/usr/bin/qemu-system-x86_64", "tcg")
+session = LinuxProcessSession(profile.id)
+event = session.start_plan(plan, 65536)
+if event.kind != "running": raise ValueError("live process failed: " + event.error)
+try:
+    ready: bool = False
+    attempt: int = 0
+    while attempt < 100:
+        if exists(socket_path):
+            ready = True
+            break
+        session.pump(20)
+        attempt += 1
+    if not ready: raise ValueError("live QMP socket did not appear")
+    qmp_result = qmp_action_linux_light(socket_path, "query-status", 1)
+    if qmp_result != "return": raise ValueError("live QMP result: " + qmp_result)
+finally:
+    session.stop()
+    if exists(socket_path): remove_file(socket_path)
+if session.started: raise ValueError("live process was not reaped")
+if session.session.state != "stopped": raise ValueError("live state: " + session.session.state)
+print("linux_qemu_live_integration: ok")

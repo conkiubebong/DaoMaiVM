@@ -1,0 +1,140 @@
+"""Direct loopback ADB shell-v2 worker core.
+
+This file intentionally lives outside the control package: tigr_winsock and
+tigr_net declare overlapping WinSock symbols, so the direct ADB worker is a
+small separate process rather than a second socket implementation inside the
+main MCP companion.
+"""
+
+from adb import SHELL_ID_EXIT, SHELL_ID_STDERR, SHELL_ID_STDOUT
+from adb import adb_hex_to_str
+from adb_transport import adb_read_status, adb_request, adb_send_request
+from ws_sock import ws_close, ws_deadline, ws_recv_some
+from winsock import adb_connect
+
+
+class AdbWorkerResult:
+    started: bool
+    timed_out: bool
+    exit_code: int
+    output: list[u8]
+    error_output: list[u8]
+    error: str
+
+    def __init__(self) -> None:
+        self.started = False
+        self.timed_out = False
+        self.exit_code = -1
+        self.output = []
+        self.error_output = []
+        self.error = ""
+
+    def out_text(self) -> str:
+        data: list[u8] = []
+        for value in self.output: data.append(u8(int(value) & 255))
+        data.append(u8(0))
+        return data.decode_utf8()
+
+    def err_text(self) -> str:
+        data: list[u8] = []
+        for value in self.error_output: data.append(u8(int(value) & 255))
+        data.append(u8(0))
+        return data.decode_utf8()
+
+    def success(self) -> bool:
+        return self.started and not self.timed_out and self.error == "" and self.exit_code == 0
+
+
+def _error(result: AdbWorkerResult, message: str) -> AdbWorkerResult:
+    result.error = message
+    return result
+
+
+def _consume(buffer: bytearray, result: AdbWorkerResult,
+             total: list[int], exited: list[bool], max_output: int) -> bool:
+    while len(buffer) >= 5:
+        payload_len: int = buffer.read_u32_le(1)
+        if payload_len > 1048576 or 5 + payload_len > 1048576:
+            _error(result, "ADB shell frame exceeds limit")
+            return False
+        frame_len: int = 5 + payload_len
+        if len(buffer) < frame_len: return True
+        tag: int = int(buffer[0])
+        if tag == SHELL_ID_STDOUT or tag == SHELL_ID_STDERR:
+            if total[0] + payload_len > max_output:
+                _error(result, "ADB output exceeds limit")
+                return False
+            index: int = 0
+            while index < payload_len:
+                if tag == SHELL_ID_STDOUT:
+                    result.output.append(u8(buffer[5 + index]))
+                else:
+                    result.error_output.append(u8(buffer[5 + index]))
+                index += 1
+            total[0] += payload_len
+        elif tag == SHELL_ID_EXIT:
+            if payload_len != 1:
+                _error(result, "invalid ADB exit frame")
+                return False
+            result.exit_code = int(buffer[5])
+            exited[0] = True
+        else:
+            _error(result, "unsupported ADB shell frame")
+            return False
+        remainder: bytearray = bytearray(len(buffer) - frame_len)
+        index = 0
+        while index < len(remainder):
+            remainder[index] = buffer[frame_len + index]
+            index += 1
+        buffer.resize(0)
+        for value in remainder: buffer.append(u8(value))
+    return True
+
+
+def run_adb_shell(serial: str, command: str, timeout_ms: int = 10000,
+                  max_output: int = 65536, port: int = 5037) -> AdbWorkerResult:
+    result = AdbWorkerResult()
+    if serial == "" or "\0" in serial or len(serial) > 256:
+        return _error(result, "ADB serial is invalid")
+    if command == "" or "\0" in command or len(command) > 4096:
+        return _error(result, "ADB command is invalid")
+    if timeout_ms < 100 or timeout_ms > 120000 or max_output < 1024 or max_output > 65536:
+        return _error(result, "ADB limits are invalid")
+    if port < 1 or port > 65535:
+        return _error(result, "ADB port is invalid")
+    fd: int = adb_connect(port, timeout_ms)
+    if fd < 0: return _error(result, "ADB loopback connection failed")
+    try:
+        deadline: int = ws_deadline(timeout_ms)
+        selected = adb_request(fd, "host:transport:" + serial, deadline)
+        if selected.rc < 0 or not selected.okay:
+            return _error(result, "ADB device selection failed")
+        if adb_send_request(fd, "shell,v2,raw:" + command, deadline) < 0:
+            return _error(result, "ADB shell request failed")
+        if adb_read_status(fd, deadline) != 1:
+            return _error(result, "ADB shell service rejected")
+        result.started = True
+        buffer: bytearray = bytearray(0)
+        chunk: bytearray = bytearray(4096)
+        total: list[int] = [0]
+        exited: list[bool] = [False]
+        elapsed: int = 0
+        while not exited[0] and elapsed < timeout_ms:
+            count: int = ws_recv_some(fd, chunk, 0, len(chunk), 50)
+            if count < 0: return _error(result, "ADB shell read failed")
+            if count == 0:
+                elapsed += 50
+                continue
+            index: int = 0
+            while index < count:
+                buffer.append(u8(chunk[index]))
+                index += 1
+            if len(buffer) > 1048576: return _error(result, "ADB frame buffer exceeds limit")
+            if not _consume(buffer, result, total, exited, max_output): return result
+            elapsed += 50
+        if not exited[0]:
+            result.timed_out = True
+            result.error = "ADB shell timed out"
+        return result
+    finally:
+        ws_close(fd)

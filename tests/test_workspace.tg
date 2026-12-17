@@ -1,0 +1,22 @@
+from control.profile import PortForward, VmProfile
+from control.workspace import decode_profiles, encode_profiles
+
+
+profile = VmProfile("save-1", "Saved VM", "aarch64", "virt", 512, 1,
+                    "images/a\"b.img", "", "raw", "", "nat", "work/save.qmp", "",
+                    [PortForward("tcp", "127.0.0.1", 22022, 22)], "android", "",
+                    "images/system.img", "data/save.img", 2048, "raw",
+                    "work/save-ramdisk.img", "work/save-vendor.img", "work/save.dtb")
+encoded = encode_profiles([profile])
+restored = decode_profiles(encoded)
+assert len(restored) == 1
+assert restored[0].id == "save-1"
+assert restored[0].guest == "android"
+assert restored[0].iso_path == "images/a\"b.img"
+assert restored[0].forwards[0].host_port == 22022
+assert restored[0].data_format == "raw"
+assert restored[0].initrd_path == "work/save-ramdisk.img"
+assert restored[0].vendor_ramdisk_path == "work/save-vendor.img"
+assert restored[0].dtb_path == "work/save.dtb"
+assert decode_profiles("[]") == []
+print("test_workspace: ok")

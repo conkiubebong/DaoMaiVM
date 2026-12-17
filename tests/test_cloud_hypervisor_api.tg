@@ -1,0 +1,40 @@
+from control.cloud_hypervisor_api import build_cloud_hypervisor_request
+
+ping = build_cloud_hypervisor_request("vmm.ping")
+assert ping.method == "GET"
+assert ping.path == "/api/v1/vmm.ping"
+assert ping.body == ""
+
+info = build_cloud_hypervisor_request("vm.info")
+assert info.method == "GET"
+
+boot = build_cloud_hypervisor_request("vm.boot")
+assert boot.method == "PUT"
+assert boot.path == "/api/v1/vm.boot"
+
+create = build_cloud_hypervisor_request("vm.create", '{"cpus":{"boot_vcpus":1}}')
+assert create.method == "PUT"
+assert create.body == '{"cpus":{"boot_vcpus":1}}'
+
+bad_body: bool = False
+try:
+    build_cloud_hypervisor_request("vm.create", "not-json")
+except ValueError:
+    bad_body = True
+assert bad_body
+
+missing_body: bool = False
+try:
+    build_cloud_hypervisor_request("vm.add-net")
+except ValueError:
+    missing_body = True
+assert missing_body
+
+unknown: bool = False
+try:
+    build_cloud_hypervisor_request("vm.raw-command")
+except ValueError:
+    unknown = True
+assert unknown
+
+print("test_cloud_hypervisor_api: ok")

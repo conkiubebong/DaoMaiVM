@@ -1,0 +1,13 @@
+"""Control-plane primitives for DaoMaiVM."""
+
+from .ports import first_free_port, release_port, validate_port
+from .profile import PortForward, VmLaunchPlan, VmProfile, build_vm_launch_plan, validate_profile
+from .native_microvm_alt import build_native_microvm_alt_plan
+from .backend import BackendResolution, HostCapabilities, resolve_backend
+from .session import VmEvent, VmSession
+from .qmp import QmpCodec, QmpMessage, build_qmp_command, parse_qmp_message
+from .manager import VmManager, VmRecord
+from .broker import BrokerResult, VmBroker
+from .mcp_protocol import handle_mcp_line, MCP_FRAME_LIMIT
+from .console import ConsolePlan, build_adb_plan, build_ssh_plan
+from .qmp_transport import QmpTransport, qmp_action

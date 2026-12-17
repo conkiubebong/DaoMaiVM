@@ -1,0 +1,50 @@
+from control.profile import PortForward, VmProfile, build_vm_launch_plan
+from control.storage import VmStorageSpec, clone_data_disk, clone_vm_profile, default_data_disk_path, validate_storage
+from tigrfs_windows import exists, file_size, read_range, remove_file, truncate, write_file
+
+
+base = VmProfile("android-base", "Android base", "aarch64", "virt", 1024, 2,
+                 "", "", "qcow2", "", "nat", "work/base.qmp", "",
+                 [PortForward("tcp", "127.0.0.1", 22022, 22)], "android", "",
+                 "images/system.img", "data/base.img", 4096)
+validate_storage(VmStorageSpec(base.system_image_path, base.data_path,
+                               base.data_size_mb))
+assert default_data_disk_path("D:\\VM Data", "android-base", "raw") == "D:\\VM Data\\android-base.img"
+assert default_data_disk_path("D:\\VM Data", "android-base", "qcow2") == "D:\\VM Data\\android-base.qcow2"
+clone = clone_vm_profile(base, "android-clone", "Android clone",
+                         "data/clone.img", "work/clone.qmp", 8192, 22023,
+                         "work/clone.serial")
+assert clone.system_image_path == base.system_image_path
+assert clone.data_path == "data/clone.img"
+assert clone.data_size_mb == 8192
+assert clone.serial_path == "work/clone.serial"
+assert clone.forwards[0].host_port == 22023
+plan = build_vm_launch_plan(clone, "backend", "tcg")
+assert plan.args.count("-drive") == 2
+
+source_path = "work/storage-source.img"
+target_path = "work/storage-target.img"
+if exists(source_path): remove_file(source_path)
+if exists(target_path): remove_file(target_path)
+seed: list[int] = [0xDA, 0x4D, 0x56, 0x01, 0x10, 0x20, 0x30, 0x40]
+write_file(source_path, seed)
+truncate(source_path, 128 * 1024 * 1024)
+clone_data_disk(source_path, target_path, 256)
+assert file_size(target_path) == 256 * 1024 * 1024
+assert read_range(target_path, 0, len(seed)) == seed
+replacement: list[int] = [0x99, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22]
+write_file(target_path, replacement)
+assert read_range(source_path, 0, len(seed)) == seed
+assert read_range(target_path, 0, len(replacement)) == replacement
+remove_file(source_path)
+remove_file(target_path)
+write_file(source_path, [])
+truncate(source_path, 256 * 1024 * 1024)
+try:
+    clone_data_disk(source_path, target_path, 128)
+    assert False
+except ValueError as error:
+    assert str(error).find("can only grow") >= 0
+assert not exists(target_path)
+remove_file(source_path)
+print("test_storage: ok")

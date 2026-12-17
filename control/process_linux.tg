@@ -1,0 +1,100 @@
+"""Linux long-lived process adapter over tigr_process/proc_linux."""
+
+from proc_command import ProcCommand, ProcResult
+from proc_linux import ProcChild, proc_spawn
+from control.profile import VmLaunchPlan
+from control.session import VM_ERROR, VM_RUNNING, VM_STARTING, VM_STOPPED, VM_STOPPING, VmSession
+
+
+class ProcessEvent:
+    kind: str
+    stdout: list[int]
+    stderr: list[int]
+    exit_code: int
+    error: str
+
+    def __init__(self) -> None:
+        self.kind = "running"
+        self.stdout = []
+        self.stderr = []
+        self.exit_code = -1
+        self.error = ""
+
+
+class LinuxProcessSession:
+    session: VmSession
+    child: ProcChild
+    out_cursor: int
+    err_cursor: int
+    started: bool
+
+    def __init__(self, vm_id: str) -> None:
+        self.session = VmSession(vm_id)
+        self.child = ProcChild()
+        self.out_cursor = 0
+        self.err_cursor = 0
+        self.started = False
+
+    def start_plan(self, plan: VmLaunchPlan, max_output: int) -> ProcessEvent:
+        if self.session.state not in [VM_STOPPED, VM_ERROR]:
+            raise ValueError("process start is invalid from " + self.session.state)
+        if max_output < 1024:
+            raise ValueError("max_output must be at least 1024")
+        self.session.start()
+        self.out_cursor = 0
+        self.err_cursor = 0
+        command: ProcCommand = ProcCommand(plan.executable)
+        command.add_args(plan.args)
+        command.limit_output(max_output)
+        command.timeout(-1)
+        self.child = proc_spawn(command)
+        result: ProcResult = self.child.result()
+        event: ProcessEvent = ProcessEvent()
+        if not result.started:
+            self.session.fail(result.error)
+            event.kind = "error"
+            event.error = result.error
+            return event
+        self.started = True
+        self.session.mark_running()
+        return event
+
+    def pump(self, wait_ms: int) -> ProcessEvent:
+        if not self.started:
+            raise ValueError("process has not started")
+        running: bool = self.child.pump(wait_ms)
+        result: ProcResult = self.child.result()
+        event: ProcessEvent = ProcessEvent()
+        while self.out_cursor < len(result.stdout):
+            event.stdout.append(result.stdout[self.out_cursor])
+            self.out_cursor += 1
+        while self.err_cursor < len(result.stderr):
+            event.stderr.append(result.stderr[self.err_cursor])
+            self.err_cursor += 1
+        if running:
+            event.kind = "output" if len(event.stdout) > 0 or len(event.stderr) > 0 else "running"
+            return event
+        self.started = False
+        event.exit_code = result.code
+        if result.timed_out:
+            self.session.fail("process timed out")
+            event.kind = "error"
+            event.error = "process timed out"
+        elif result.code == 0:
+            self.session.stop()
+            self.session.mark_stopped()
+            event.kind = "stopped"
+        else:
+            self.session.fail("process exited with code " + str(result.code))
+            event.kind = "error"
+            event.error = self.session.last_error
+        return event
+
+    def stop(self) -> None:
+        if self.started:
+            self.child.kill()
+            while self.child.pump(50):
+                pass
+            self.started = False
+        if self.session.state in [VM_STARTING, VM_RUNNING, VM_ERROR]:
+            self.session.state = VM_STOPPED

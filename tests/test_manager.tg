@@ -1,0 +1,33 @@
+from control.backend import HostCapabilities
+from control.manager import VmManager
+from control.profile import VmProfile
+
+
+def main() -> None:
+    host = HostCapabilities("linux", "x86_64", False, False, True, False, True, False, False)
+    profile = VmProfile("manager-vm", "Manager VM", "x86_64", "q35", 512, 1,
+                        "", "", "raw", "", "nat", "", "", [])
+    manager = VmManager()
+    record = manager.register(profile, host, "linux", "iso", True)
+    assert record.resolution.backend == "compatibility"
+    assert record.session.state == "stopped"
+    manager.start_requested("manager-vm")
+    manager.process_started("manager-vm")
+    assert manager.get("manager-vm").session.state == "running"
+    manager.process_paused("manager-vm")
+    assert manager.get("manager-vm").session.state == "paused"
+    manager.process_resumed("manager-vm")
+    assert manager.get("manager-vm").session.state == "running"
+    manager.process_stopped("manager-vm")
+    assert manager.get("manager-vm").session.state == "stopped"
+    manager.unregister("manager-vm")
+    missing: bool = False
+    try:
+        manager.get("manager-vm")
+    except ValueError:
+        missing = True
+    assert missing
+    print("test_manager: ok")
+
+
+main()

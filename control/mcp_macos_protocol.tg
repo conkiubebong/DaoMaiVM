@@ -1,0 +1,214 @@
+"""Small bounded Darwin MCP adapter without exception-heavy JSON lowering."""
+
+from control.manager import VmManager
+from control.console import build_adb_plan, build_ssh_plan
+from control.guest_exec_macos import run_guest_console_macos
+from control.mcp_macos_runtime import MacosMcpRuntime, macos_stop
+from control.macos_runtime_start_light import start_macos_vm_capture
+from control.qmp_transport_macos_light import qmp_action_macos_light
+from control.storage_plan import build_storage_plan
+from control.macos_network import macos_network_interfaces
+
+_MAC_MCP_QMP_COMMANDS: list[str] = ["query-status", "stop", "cont", "system_powerdown", "system_reset", "query-cpus-fast", "query-memory-size-summary"]
+
+
+def _json_string(value: str) -> str:
+    out: list[str] = ['"']
+    for char in value:
+        if char == '"': out.append('\\"')
+        elif char == '\\': out.append('\\\\')
+        elif char == '\n': out.append('\\n')
+        elif char == '\r': out.append('\\r')
+        else: out.append(char)
+    out.append('"')
+    return "".join(out)
+
+
+def _result(ident: str, body: str) -> str:
+    return '{"jsonrpc":"2.0","id":' + ident + ',"result":' + body + '}'
+
+
+def _content(text: str, failed: bool = False) -> str:
+    body = '{"content":[{"type":"text","text":' + _json_string(text) + '}]'
+    if failed: body += ',"isError":true'
+    return body + '}'
+
+
+def _value(line: str, key: str) -> str:
+    marker: str = '"' + key + '"'
+    start: int = line.find(marker)
+    if start < 0: return ""
+    colon: int = line.find(":", start + len(marker))
+    if colon < 0: return ""
+    pos: int = colon + 1
+    while pos < len(line) and (line[pos] == ' ' or line[pos] == '\t'): pos += 1
+    if pos >= len(line): return ""
+    if line[pos] == '"':
+        end: int = pos + 1
+        while end < len(line):
+            if line[end] == '"' and line[end - 1] != '\\': return line[pos + 1:end]
+            end += 1
+        return ""
+    end = pos
+    while end < len(line) and line[end] != ',' and line[end] != '}' and line[end] != ' ': end += 1
+    return line[pos:end]
+
+
+def _decimal_value(value: str) -> int:
+    if value == "": return -1
+    for char in value:
+        code: int = ord(char)
+        if code < 48 or code > 57: return -1
+    return int(value)
+
+
+def _ident(line: str) -> str:
+    value: str = _value(line, "id")
+    return value if value != "" else "null"
+
+
+def _known_vm(manager: VmManager, vm_id: str) -> bool:
+    return len(manager.records) > 0 and manager.records[0].profile.id == vm_id
+
+
+def _start_stop_action(ident: str, name: str, vm_id: str,
+                       runtime: MacosMcpRuntime) -> str:
+    if vm_id != runtime.vm_id:
+        return _result(ident, _content("only the configured VM id is available", True))
+    if name == "vm_start":
+        if runtime.running:
+            return _result(ident, _content("VM is already running", True))
+        child = start_macos_vm_capture(runtime.manager, runtime.vm_id,
+                                       runtime.executable, 1048576)
+        if not child.running:
+            return _result(ident, _content("native process start failed", True))
+        runtime.child = child
+        runtime.pid = child.pid
+        runtime.running = True
+        return _result(ident, _content("started"))
+    return _result(ident, _content(macos_stop(runtime)))
+
+
+def _action(line: str, manager: VmManager, runtime: MacosMcpRuntime) -> str:
+    ident: str = _ident(line)
+    if line.find('"method":"tools/call"') < 0: return ""
+    name: str = _value(line, "name")
+    vm_id: str = _value(line, "vm_id")
+    if name == "vm_start" or name == "vm_stop":
+        return _start_stop_action(ident, name, vm_id, runtime)
+    if name == "vm_qmp":
+        command: str = _value(line, "command")
+        if command not in _MAC_MCP_QMP_COMMANDS: return _result(ident, _content("QMP command is not allowlisted", True))
+        if not _known_vm(manager, vm_id): return _result(ident, _content("unknown VM id", True))
+        detail: str = qmp_action_macos_light(manager.records[0].profile.qmp_path, command, 1)
+        return _result(ident, _content(detail, detail != "return"))
+    if name == "vm_ssh_plan":
+        if not _known_vm(manager, vm_id): return _result(ident, _content("unknown VM id", True))
+        record = manager.records[0]
+        if len(record.profile.forwards) == 0: return _result(ident, _content("VM has no SSH port forward", True))
+        plan = build_ssh_plan("127.0.0.1", record.profile.forwards[0].host_port, _value(line, "user"), [_value(line, "command")])
+        return _result(ident, _content('{"kind":' + _json_string(plan.kind) + ',"executable":' + _json_string(plan.executable) + '}'))
+    if name == "vm_adb_plan":
+        if not _known_vm(manager, vm_id): return _result(ident, _content("unknown VM id", True))
+        plan = build_adb_plan(_value(line, "serial"), [_value(line, "command")])
+        return _result(ident, _content('{"kind":' + _json_string(plan.kind) + ',"executable":' + _json_string(plan.executable) + '}'))
+    if name == "vm_ssh_exec" or name == "vm_adb_exec":
+        if not _known_vm(manager, vm_id): return _result(ident, _content("unknown VM id", True))
+        record = manager.records[0]
+        try:
+            if name == "vm_ssh_exec":
+                if len(record.profile.forwards) == 0:
+                    return _result(ident, _content("VM has no SSH port forward", True))
+                exec_plan = build_ssh_plan("127.0.0.1", record.profile.forwards[0].host_port,
+                                           _value(line, "user"), [_value(line, "command")])
+            else:
+                exec_plan = build_adb_plan(_value(line, "serial"), [_value(line, "command")])
+            exec_result = run_guest_console_macos(exec_plan)
+            output: str = exec_result.out_text()
+            if not exec_result.started: output = exec_result.error
+            if exec_result.timed_out: output = "guest console timed out"
+            return _result(ident, _content(output, not exec_result.success()))
+        except ValueError as error:
+            return _result(ident, _content(str(error), True))
+    if name == "vm_storage_plan":
+        if not _known_vm(manager, vm_id): return _result(ident, _content("unknown VM id", True))
+        requested_text: str = _value(line, "data_size_mb")
+        requested_size: int = _decimal_value(requested_text) if requested_text != "" else 0
+        if requested_size < 0: return _result(ident, _content("data_size_mb must be an integer", True))
+        storage_plan = build_storage_plan(manager.records[0].profile, requested_size)
+        return _result(ident, _content('{"system_image_path":' + _json_string(storage_plan.system_image_path) + ',"data_path":' + _json_string(storage_plan.data_path) + ',"data_size_mb":' + str(storage_plan.data_size_mb) + ',"data_format":' + _json_string(storage_plan.data_format) + '}'))
+    if name == "vm_data_create":
+        if not _known_vm(manager, vm_id): return _result(ident, _content("unknown VM id", True))
+        detail = runtime.create_data_for(vm_id)
+        return _result(ident, _content(detail, detail.startswith("error:")))
+    if name == "vm_data_resize":
+        if not _known_vm(manager, vm_id): return _result(ident, _content("unknown VM id", True))
+        requested_text = _value(line, "data_size_mb")
+        if requested_text == "": return _result(ident, _content("data_size_mb is required", True))
+        requested_size = _decimal_value(requested_text)
+        if requested_size < 0: return _result(ident, _content("data_size_mb must be an integer", True))
+        detail = runtime.resize_data_for(vm_id, requested_size)
+        return _result(ident, _content(detail, detail.startswith("error:")))
+    if name == "vm_clone":
+        new_id = _value(line, "new_id")
+        new_name = _value(line, "new_name")
+        new_data_path = _value(line, "data_path")
+        requested = _value(line, "data_size_mb")
+        requested_size = _decimal_value(requested) if requested != "" else 0
+        if requested_size < 0: return _result(ident, _content("data_size_mb must be an integer", True))
+        detail = runtime.clone_vm(vm_id, new_id, new_name, new_data_path,
+                                  requested_size)
+        return _result(ident, _content(detail, detail.startswith("error:")))
+    if name == "vm_network_set":
+        if not _known_vm(manager, vm_id): return _result(ident, _content("unknown VM id", True))
+        detail = runtime.set_network_for(vm_id, _value(line, "mode"),
+                                         _value(line, "interface"))
+        return _result(ident, _content(detail, detail.startswith("error:")))
+    if name == "vm_forward_add":
+        if not _known_vm(manager, vm_id): return _result(ident, _content("unknown VM id", True))
+        host_port = _decimal_value(_value(line, "host_port"))
+        guest_port = _decimal_value(_value(line, "guest_port"))
+        if host_port < 0 or guest_port < 0: return _result(ident, _content("ports must be integers", True))
+        host_address = _value(line, "host_address")
+        if host_address == "": host_address = "127.0.0.1"
+        detail = runtime.add_forward_for(vm_id, _value(line, "protocol"), host_address, host_port, guest_port)
+        return _result(ident, _content(detail, detail.startswith("error:")))
+    if name == "vm_forward_remove":
+        if not _known_vm(manager, vm_id): return _result(ident, _content("unknown VM id", True))
+        index = _decimal_value(_value(line, "index"))
+        if index < 0: return _result(ident, _content("index must be an integer", True))
+        detail = runtime.remove_forward_for(vm_id, index)
+        return _result(ident, _content(detail, detail.startswith("error:")))
+    if name == "vm_network_interfaces":
+        names: list[str] = macos_network_interfaces()
+        values: list[str] = []
+        for item in names:
+            values.append(_json_string(item))
+        return _result(ident, _content("[" + ",".join(values) + "]"))
+    return ""
+
+
+def handle_macos_mcp_line(line: str, manager: VmManager, runtime: MacosMcpRuntime) -> str:
+    ident: str = _ident(line)
+    if line.find('"method":"initialize"') >= 0:
+        return _result(ident, '{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"daomaivm","version":"0.1"}}')
+    if line.find('"method":"ping"') >= 0: return _result(ident, '{}')
+    if line.find('"method":"tools/list"') >= 0:
+        return _result(ident, '{"tools":[{"name":"vm_list"},{"name":"vm_describe"},{"name":"vm_start"},{"name":"vm_stop"},{"name":"vm_qmp"},{"name":"vm_ssh_plan"},{"name":"vm_adb_plan"},{"name":"vm_ssh_exec"},{"name":"vm_adb_exec"},{"name":"vm_storage_plan"},{"name":"vm_data_create"},{"name":"vm_data_resize"},{"name":"vm_clone"},{"name":"vm_network_interfaces"},{"name":"vm_network_set"},{"name":"vm_forward_add"},{"name":"vm_forward_remove"}]}')
+    response = _action(line, manager, runtime)
+    if response != "": return response
+    if line.find('"method":"tools/call"') >= 0 and _value(line, "name") == "vm_list":
+        ids: list[str] = []
+        for record in manager.records: ids.append(_json_string(record.profile.id))
+        return _result(ident, _content("[" + ",".join(ids) + "]"))
+    if line.find('"method":"tools/call"') >= 0 and _value(line, "name") == "vm_describe":
+        vm_id: str = _value(line, "vm_id")
+        if not _known_vm(manager, vm_id): return _result(ident, _content("unknown VM id", True))
+        record = manager.records[0]
+        forwards: str = "["
+        for index, forward in enumerate(record.profile.forwards):
+            if index > 0: forwards += ","
+            forwards += '{"protocol":' + _json_string(forward.protocol) + ',"host_address":' + _json_string(forward.host_address) + ',"host_port":' + str(forward.host_port) + ',"guest_port":' + str(forward.guest_port) + '}'
+        forwards += "]"
+        return _result(ident, _content('{"id":' + _json_string(record.profile.id) + ',"state":' + _json_string(record.session.state) + ',"system_image_path":' + _json_string(record.profile.system_image_path) + ',"data_path":' + _json_string(record.profile.data_path) + ',"data_size_mb":' + str(record.profile.data_size_mb) + ',"data_format":' + _json_string(record.profile.data_format) + ',"initrd_path":' + _json_string(record.profile.initrd_path) + ',"vendor_ramdisk_path":' + _json_string(record.profile.vendor_ramdisk_path) + ',"dtb_path":' + _json_string(record.profile.dtb_path) + ',"forwards":' + forwards + '}'))
+    return _result(ident, _content("unknown tool", True))

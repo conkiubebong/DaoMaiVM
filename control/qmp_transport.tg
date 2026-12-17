@@ -1,0 +1,84 @@
+"""Local QMP socket transport over tigr_net.
+
+Only local Unix-domain socket paths are accepted. The higher-level QmpCodec and
+allowlist remain responsible for message validation and command safety.
+"""
+
+from tigr_net import Conn, dial_unix, now_ms, sleep_ms
+from tigr_net._buf import zeros
+from control.qmp import QmpCodec, QmpMessage, build_qmp_command
+
+
+def _text_of(buf: list[u8], n: int) -> str:
+    out: list[u8] = []
+    i: int = 0
+    while i < n:
+        out.append(buf[i])
+        i += 1
+    out.append(u8(0))
+    return out.decode_utf8()
+
+
+class QmpTransport:
+    conn: Conn
+    codec: QmpCodec
+    read_size: int
+
+    def __init__(self, path: str, timeout_ms: int = 1500) -> None:
+        if path == "" or path.find("\x00") >= 0:
+            raise ValueError("QMP socket path is invalid")
+        deadline: int = now_ms() + timeout_ms
+        self.conn = dial_unix(path, 100)
+        while self.conn.err < 0 and now_ms() < deadline:
+            sleep_ms(25)
+            self.conn = dial_unix(path, 100)
+        if self.conn.err < 0:
+            raise ValueError("QMP socket connection failed: " + str(self.conn.err))
+        self.codec = QmpCodec()
+        self.read_size = 4096
+
+    def send(self, command: str, request_id: int) -> None:
+        line = build_qmp_command(command, request_id)
+        if self.conn.write_text(line) < 0:
+            raise ValueError("QMP socket write failed")
+
+    def poll(self, timeout_ms: int) -> list[QmpMessage]:
+        self.conn.set_read_deadline(timeout_ms)
+        buf: list[u8] = zeros(self.read_size)
+        n: int = self.conn.read(buf, 0, self.read_size)
+        if n < 0:
+            raise ValueError("QMP socket read failed: " + str(n))
+        if n == 0:
+            return []
+        return self.codec.feed(_text_of(buf, n))
+
+    def request(self, command: str, request_id: int,
+                timeout_ms: int = 1500) -> list[QmpMessage]:
+        """Handshake with the local VM backend and send one allowlisted command."""
+        self.poll(timeout_ms)
+        # QMP rejects control commands until capabilities negotiation has
+        # completed. Keep this internal so callers only request one action.
+        self.send("qmp_capabilities", request_id + 1000000)
+        self.poll(timeout_ms)
+        self.send(command, request_id)
+        return self.poll(timeout_ms)
+
+    def close(self) -> None:
+        self.conn.close()
+
+
+def qmp_action(path: str, command: str, request_id: int) -> str:
+    """Best-effort UI/MCP action result with deterministic error text."""
+    try:
+        transport = QmpTransport(path)
+    except ValueError as error:
+        return "error: " + str(error)
+    try:
+        messages = transport.request(command, request_id)
+        if len(messages) == 0:
+            return "no QMP response"
+        return messages[len(messages) - 1].kind
+    except ValueError as error:
+        return "error: " + str(error)
+    finally:
+        transport.close()

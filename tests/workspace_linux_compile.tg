@@ -1,0 +1,7 @@
+from control.workspace_linux import load_workspace_linux, save_workspace_linux
+from tigrfs_linux import remove_file, write_text
+assert len(load_workspace_linux("")) == 0
+write_text("/tmp/daomaivm-invalid-workspace.json", "{broken")
+assert len(load_workspace_linux("/tmp/daomaivm-invalid-workspace.json")) == 0
+remove_file("/tmp/daomaivm-invalid-workspace.json")
+print("workspace_linux_compile: ok")

@@ -1,0 +1,9 @@
+from control.qmp_transport_macos import MacosQmpTransport
+
+
+def main() -> None:
+    # Compile-only probe: a real socket smoke requires macOS.
+    print("macos_qmp_compile: ok")
+
+
+main()

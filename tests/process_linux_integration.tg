@@ -1,0 +1,18 @@
+from control.profile import VmLaunchPlan
+from control.process_linux import LinuxProcessSession
+
+
+def main() -> None:
+    session = LinuxProcessSession("linux-process-smoke")
+    event = session.start_plan(VmLaunchPlan("/bin/echo", ["daomaivm-linux-process"]), 65536)
+    assert event.kind == "running"
+    while True:
+        event = session.pump(50)
+        if event.kind == "stopped" or event.kind == "error":
+            break
+    assert event.kind == "stopped"
+    assert session.session.state == "stopped"
+    print("process_linux_integration: ok")
+
+
+main()

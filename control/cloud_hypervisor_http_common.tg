@@ -1,0 +1,53 @@
+"""Pure bounded HTTP response parser shared by native API transports."""
+
+MAX_RESPONSE: int = 65536
+
+
+class CloudHypervisorResponse:
+    status: int
+    body: str
+
+    def __init__(self, status: int, body: str) -> None:
+        self.status = status
+        self.body = body
+
+
+def _decimal(value: str) -> int:
+    if value == "": return -1
+    result: int = 0
+    for char in value:
+        code: int = ord(char)
+        if code < 48 or code > 57: return -1
+        result = result * 10 + code - 48
+        if result > MAX_RESPONSE: return -1
+    return result
+
+
+def _content_length(headers: str) -> int:
+    marker = "Content-Length:"
+    start: int = headers.find(marker)
+    if start < 0: return 0
+    start += len(marker)
+    while start < len(headers) and headers[start] == " ": start += 1
+    end: int = headers.find("\r\n", start)
+    if end < 0: end = len(headers)
+    return _decimal(headers[start:end])
+
+
+def parse_cloud_hypervisor_response(raw: str) -> CloudHypervisorResponse:
+    split: int = raw.find("\r\n\r\n")
+    if split < 0: raise ValueError("Cloud Hypervisor response headers are incomplete")
+    header_end: int = raw.find("\r\n")
+    if header_end < 0 or header_end > split: raise ValueError("Cloud Hypervisor status is invalid")
+    status_line: str = raw[:header_end]
+    if status_line.find("HTTP/1.1 ") != 0: raise ValueError("Cloud Hypervisor status is invalid")
+    status: int = _decimal(status_line[9:12])
+    if status < 100: raise ValueError("Cloud Hypervisor status is invalid")
+    headers: str = raw[header_end + 2:split]
+    if headers.find("Transfer-Encoding:") >= 0:
+        raise ValueError("Cloud Hypervisor chunked responses are unsupported")
+    length: int = _content_length(headers)
+    if length < 0 or length > MAX_RESPONSE: raise ValueError("Cloud Hypervisor response is too large")
+    body_start: int = split + 4
+    if len(raw) < body_start + length: raise ValueError("Cloud Hypervisor response body is incomplete")
+    return CloudHypervisorResponse(status, raw[body_start:body_start + length])

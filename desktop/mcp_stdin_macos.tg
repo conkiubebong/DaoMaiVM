@@ -1,0 +1,14 @@
+"""Darwin standard input for the local MCP stdio transport."""
+
+@extern("C", dll="libSystem.B.dylib", name="getchar")
+def _getchar() -> i32:
+    pass
+
+
+def prepare_input() -> None:
+    # Darwin stdin is already a byte stream for the companion process.
+    pass
+
+
+def read_byte() -> int:
+    return int(_getchar())

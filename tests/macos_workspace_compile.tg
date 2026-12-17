@@ -1,0 +1,11 @@
+from control.workspace_macos import load_workspace_macos, save_workspace_macos
+from control.profile import PortForward, VmProfile
+
+profile = VmProfile("mac-save", "Mac save", "aarch64", "virt", 512, 1,
+                    "", "", "raw", "", "none", "", "", [], "linux", "",
+                    "images/system.img", "data/mac.img", 512, "raw",
+                    "images/initrd.img", "images/vendor.img", "images/board.dtb")
+# Import/compile gate only: Darwin filesystem calls are exercised on macOS.
+assert len(load_workspace_macos("")) == 0
+assert profile.dtb_path == "images/board.dtb"
+print("macos_workspace_compile: ok")

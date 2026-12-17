@@ -1,0 +1,20 @@
+"""Backend-aware launch-plan dispatcher."""
+
+from control.native_microvm import build_native_microvm_plan
+from control.native_microvm_alt import build_native_microvm_alt_plan
+from control.macos_native_bridge import build_macos_native_helper_plan, build_macos_restore_plan
+from control.profile import VmLaunchPlan, VmProfile, build_vm_launch_plan
+
+
+def build_resolved_launch_plan(profile: VmProfile, backend: str,
+                               executable: str, accelerator: str,
+                               control_path: str = "") -> VmLaunchPlan:
+    if backend == "native-microvm":
+        return build_native_microvm_plan(profile, executable, control_path, accelerator)
+    if backend == "native-microvm-alt":
+        return build_native_microvm_alt_plan(profile, executable, control_path)
+    if backend == "host-native":
+        if profile.guest == "macos" and profile.iso_path.lower().endswith(".ipsw"):
+            return build_macos_restore_plan(profile, executable, control_path)
+        return build_macos_native_helper_plan(profile, executable, control_path)
+    return build_vm_launch_plan(profile, executable, accelerator)
