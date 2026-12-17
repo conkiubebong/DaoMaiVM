@@ -2,13 +2,13 @@
 
 ## Active wave
 
-- Branch: `codex/daomaivm-mcp-ledger`
-- Project owner: DaoMaiVM documentation and verification ledger
-- Base: `origin/main` at `bd6195b`
-- Scope: refresh DaoMaiUI/Tigr MCP evidence and remove stale release/compiler
-  claims; no runtime behavior change.
-- Required gates: `run_daomaiui_mcp_smoke.ps1`, `daomai mcp --json`, and a
-  scoped diff review.
+- Branch: `codex/daomaivm-web-deps`
+- Project owner: DaoMaiVM Web/MCP dependency lock and verification ledger
+- Base: `origin/main` at `b9c2d35`
+- Scope: pin the optional Web/MCP dependency set and refresh the module ledger;
+  no runtime behavior change.
+- Required gates: the four DaoMaiUI module fixtures, `run_full_verification.ps1
+  -SkipLive` with the released compiler, and a scoped diff review.
 
 Before a scoped commit, run the affected Tigr/MCP gates, inspect the staged file
 list, and keep this mapping with the handoff. At wave end, audit branch and

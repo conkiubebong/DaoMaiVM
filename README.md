@@ -63,7 +63,7 @@ bootstrap one).
 daomai install tigr_daomaidbt
 daomai install tigr_elf
 daomai install tigr_daomaiui
-daomai install tigr_process tigr_net tigr_json tigr_fs tigr_win32 tigr_task tigr_system tigr_lock
+daomai install tigr_process tigr_net tigr_json tigr_base64 tigr_sha256 tigr_fs tigr_win32 tigr_task tigr_system tigr_lock
 daomai install tigr_lz4
 daomai run --path . app_main.tg
 powershell -ExecutionPolicy Bypass -File run_tests.ps1 -Daomai path\to\daomai.exe
