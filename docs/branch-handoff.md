@@ -2,14 +2,13 @@
 
 ## Active wave
 
-- Branch: `codex/linux-ui-runtime`
-- Project owner: DaoMaiVM Linux DaoMaiUI lifecycle integration
-- Base: `main` at `30f8a77`
-- Scope: route Linux Manager Start/Stop through `LinuxMcpRuntime`, share the
-  Linux socket surface with the UI/MCP build, and exercise lifecycle through
-  the Xvfb UI inspector smoke.
-- Required gates: Linux Xvfb UI smoke, Linux MCP/QMP smoke, Tigr tests, staged
-  file review, then merge and release.
+- Branch: `codex/macos-ui-manager`
+- Project owner: DaoMaiVM macOS DaoMaiUI Manager integration
+- Base: `main` at `c3770c5`
+- Scope: add the Cocoa DaoMaiUI window source and connect a macOS Manager shell
+  to the bounded Darwin lifecycle bridge, with explicit Apple-host gates.
+- Required gates: macOS UI source check, Tigr graph/target compile when SDK is
+  available, existing macOS helper gates, staged-file review, then merge.
 
 Before a scoped commit, run the affected Tigr/MCP gates, inspect the staged file
 list, and keep this mapping with the handoff. At wave end, audit branch and
