@@ -2,13 +2,13 @@
 
 ## Active wave
 
-- Branch: `codex/linux-vm-context-menu`
-- Project owner: DaoMaiVM Linux Manager interaction parity
-- Base: `origin/main` at `daf4c77`
-- Scope: add a real DaoMaiUI right-click context menu to Linux VM tabs and verify
-  it through the Xvfb UI/MCP smoke.
-- Required gates: clean compiler run of `run_linux_ui_xvfb_smoke.ps1` including
-  the context-menu snapshot assertion, then staged-file and main/remote review.
+- Branch: `codex/release-0.1.4`
+- Project owner: DaoMaiVM source release after verified Linux Manager work
+- Base: `origin/main` at `9b06d02`
+- Scope: align the Tigr package manifest with the new DaoMaiVM `v0.1.4` tag.
+- Required gates: full verification already passed on the base commit; rerun the
+  Linux Xvfb/MCP smoke after the manifest change, then staged-file and
+  main/remote review before tagging.
 
 Before a scoped commit, run the affected Tigr/MCP gates, inspect the staged file
 list, and keep this mapping with the handoff. At wave end, audit branch and
