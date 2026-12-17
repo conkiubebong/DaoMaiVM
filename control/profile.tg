@@ -75,6 +75,7 @@ class VmProfile:
     vendor_ramdisk_path: str
     dtb_path: str
     vendor_image_path: str
+    metadata_image_path: str
 
     def __init__(self, id: str, name: str, arch: str, machine: str,
                  memory_mb: int, cpus: int, iso_path: str, disk_path: str,
@@ -85,7 +86,7 @@ class VmProfile:
                  data_path: str = "", data_size_mb: int = 0,
                  data_format: str = "raw", initrd_path: str = "",
                  vendor_ramdisk_path: str = "", dtb_path: str = "",
-                 vendor_image_path: str = "") -> None:
+                 vendor_image_path: str = "", metadata_image_path: str = "") -> None:
         self.id = id
         self.name = name
         self.arch = canonical_arch(arch)
@@ -110,6 +111,7 @@ class VmProfile:
         self.vendor_ramdisk_path = vendor_ramdisk_path
         self.dtb_path = dtb_path
         self.vendor_image_path = vendor_image_path
+        self.metadata_image_path = metadata_image_path
 
 
 class VmLaunchPlan:
@@ -208,6 +210,8 @@ def validate_profile(profile: VmProfile) -> None:
         _check_path(profile.dtb_path, "dtb_path")
     if profile.vendor_image_path != "":
         _check_path(profile.vendor_image_path, "vendor_image_path")
+    if profile.metadata_image_path != "":
+        _check_path(profile.metadata_image_path, "metadata_image_path")
     if not _is_network_mode(profile.network_mode):
         raise ValueError("network_mode must be nat, none or lan")
     if profile.network_mode == "lan":
@@ -265,6 +269,9 @@ def build_vm_launch_plan(profile: VmProfile, executable: str,
     if profile.vendor_image_path != "":
         args += ["-drive", "file=" + profile.vendor_image_path +
                  ",if=virtio,format=raw,readonly=on"]
+    if profile.metadata_image_path != "":
+        args += ["-drive", "file=" + profile.metadata_image_path +
+                 ",if=virtio,format=raw"]
     if profile.data_path != "":
         args += ["-drive", "file=" + profile.data_path +
                  ",if=virtio,format=" + profile.data_format]

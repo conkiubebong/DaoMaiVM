@@ -53,7 +53,7 @@ from control.profile import PortForward
 from control.storage import VmStorageSpec, clone_data_disk, clone_vm_profile, create_data_disk, default_data_disk_path, resize_data_disk
 from control.storage_windows import create_cow_overlay, resize_cow_overlay
 from control.boot_images_windows import decompress_firmware_lz4, extract_android_boot, extract_vendor_boot_v3, merge_android_ramdisks
-from control.android_system_windows import android_system_boot_ready, classify_android_system_image, find_android_ap_companion, find_android_boot_companion, find_android_vendor_companion
+from control.android_system_windows import android_system_boot_ready, classify_android_system_image, find_android_ap_companion, find_android_boot_companion, find_android_vendor_companion, find_android_metadata_companion
 
 #if feature("ui-debug")
 class UiInspector:
@@ -223,6 +223,7 @@ def main() -> None:
     pending_android_system_kind: str = ""
     pending_android_boot_path: str = ""
     pending_android_vendor_image_path: str = ""
+    pending_android_metadata_image_path: str = ""
     pending_android_ap_path: str = ""
     use_pending_android_ap: bool = False
     sparse_worker_path: str = "work\\daomaivm-android-sparse-worker.exe"
@@ -727,6 +728,7 @@ def main() -> None:
                 requested_guest = "android"
                 selected_system_path: str = new_iso_path
                 pending_android_vendor_image_path = find_android_vendor_companion(selected_system_path)
+                pending_android_metadata_image_path = find_android_metadata_companion(selected_system_path)
                 image_kind = classify_android_system_image(selected_system_path)
                 if image_kind == "sparse":
                     converted_system_path: str = "work\\android\\system-vm-" + str(next_vm) + ".raw.img"
@@ -951,6 +953,7 @@ def main() -> None:
             profile.vendor_image_path = new_vendor_image_path
             if profile.vendor_image_path == "":
                 profile.vendor_image_path = pending_android_vendor_image_path
+            profile.metadata_image_path = pending_android_metadata_image_path
             if selected_guest == "android" and new_iso_path.endswith(".img"):
                 profile.iso_path = ""
                 profile.system_image_path = new_iso_path
@@ -977,6 +980,7 @@ def main() -> None:
             pending_vendor_ramdisk_path = ""
             pending_vendor_dtb_path = ""
             pending_android_vendor_image_path = ""
+            pending_android_metadata_image_path = ""
         if requested_close_id != "":
             close_index: int = 0
             while close_index < len(vm_ids):
@@ -1380,6 +1384,8 @@ def main() -> None:
                     ui.label("Device tree: " + record.profile.dtb_path)
                 if record.profile.vendor_image_path != "":
                     ui.label("Vendor image (shared): " + record.profile.vendor_image_path)
+                if record.profile.metadata_image_path != "":
+                    ui.label("Metadata image (writable): " + record.profile.metadata_image_path)
                 ui.label("Network: " + record.profile.network_mode +
                          (" / " + record.profile.network_interface if record.profile.network_mode == "lan" else ""))
                 dk_row_title(ui, "Port forwards", "Loopback host ports for SSH, ADB or guest services")

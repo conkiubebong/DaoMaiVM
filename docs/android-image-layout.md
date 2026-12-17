@@ -24,6 +24,7 @@ The practical DaoMaiVM rule is:
 | `vendor_boot` ramdisk | no, unless the vendor interface matches | device/board bundle |
 | DTB/DTBO | no, unless the virtual board matches | device/board bundle |
 | `vendor`, `product`, `system_ext` | no general universal guarantee | image set or external paths |
+| `metadata.img` | writable Android filesystem state, never shared while running | optional per-image/profile path |
 | `data.img` | never shared between running VMs | per-VM storage path |
 
 ## Recommended directories
@@ -69,6 +70,11 @@ carries the system, kernel, initrd, vendor ramdisk and DTB paths independently,
 so adding another compatible boot bundle does not require copying the system
 image into the project.
 
+When a compatible Android bundle provides `metadata.img` beside `system.img`,
+the Windows importer detects and persists it independently. It is writable and
+is never treated as a shared read-only system or vendor image; cloned profiles
+retain the reference while their private data disk remains separate.
+
 For Samsung firmware delivered as an AP `.tar`, DaoMaiVM also has a bounded
 member extractor for exactly `boot.img.lz4` and `vendor_boot.img.lz4`. It scans
 512-byte tar headers and copies only those members in 64 KiB ranges; it never
@@ -82,9 +88,11 @@ adapter in `control/android_ap_tar_windows.tg`.
 
 The external API 34 ARM64 image was also boot-probed with the compatibility
 backend on an x86_64 Windows host. The Android 14 kernel reached `/init`, loaded
-the virtio block modules, and detected the read-only system image. Android init
-then stopped because the single `system.img` did not provide the required
-`metadata` and dynamic-partition set. This is a successful architecture/backend
-probe, not a claim of a complete Android guest boot: the profile must carry the
-matching vendor/product/system_ext/metadata layout (or an equivalent complete
-boot bundle) before MCP can report `running`.
+the virtio block modules, created all dynamic partitions and started Android
+userspace services when matching `vendor.img`, a GPT-labelled metadata image
+and a private ext4 data image were attached. The remaining failure is the
+Android guest's `fstab.ranchu` device contract: it expects `/data` on the
+whole `vdc` device and metadata through the
+`a003c00.virtio_mmio/by-name/metadata` path. The generic launch plan currently
+attaches the images but does not yet select that exact bus/order contract, so
+this is not promoted to a complete Android boot or MCP `running` result.
