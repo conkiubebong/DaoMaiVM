@@ -14,10 +14,6 @@ $compilerTests = if ($CompilerTests -ne '') {
 $explicit = if ($Compiler -ne '') { $Compiler } else { $env:DAOMAI_MEMORY_COMPILER }
 $candidates = @()
 if ($explicit) { $candidates += $explicit }
-$candidates += @(
-    'E:\github\Tigr\work\daomai-source-current.exe',
-    (Join-Path $root '..\Tigr\work\daomai-source-current.exe')
-)
 $compiler = $candidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
 if (-not (Test-Path -LiteralPath $compilerTests -PathType Leaf)) {
     $message = "official Tigr check_mem.ps1 not found: $compilerTests"
@@ -25,7 +21,7 @@ if (-not (Test-Path -LiteralPath $compilerTests -PathType Leaf)) {
     throw "compiler_memory_gate: FAIL ($message; pass -AllowSkip only for a developer compatibility run)"
 }
 if (-not $compiler) {
-    $message = 'source-built compiler not found; set DAOMAI_MEMORY_COMPILER or pass -Compiler'
+    $message = 'pinned compiler not found; set DAOMAI_MEMORY_COMPILER or pass -Compiler (the gate never guesses from a sibling worktree)'
     if ($AllowSkip) { Write-Output "compiler_memory_gate: SKIP ($message)"; exit 0 }
     throw "compiler_memory_gate: FAIL ($message; pass -AllowSkip only for a developer compatibility run)"
 }

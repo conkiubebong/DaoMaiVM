@@ -10,11 +10,11 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 $failed = @()
 
-if ($MemoryCompiler -eq "") {
-    $workspaceCompiler = Join-Path (Split-Path $root -Parent) "Tigr\work\daomai-source-current.exe"
-    if (Test-Path -LiteralPath $workspaceCompiler -PathType Leaf) {
-        $MemoryCompiler = $workspaceCompiler
-    }
+if ($MemoryCompiler -eq "" -and $env:DAOMAIVM_MEMORY_COMPILER -ne "") {
+    $MemoryCompiler = $env:DAOMAIVM_MEMORY_COMPILER
+}
+if ($CompilerTests -eq "" -and $env:DAOMAIVM_COMPILER_TESTS -ne "") {
+    $CompilerTests = $env:DAOMAIVM_COMPILER_TESTS
 }
 
 function Invoke-Gate([string]$name, [scriptblock]$action) {
