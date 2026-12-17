@@ -34,8 +34,7 @@ smoke test.
   verifies health, manager snapshot, bounded HTTP/native-MCP PPM screenshot,
   pick, events, tab selection, lifecycle actions, network/port actions and
   SSH console preparation.
-- The standalone DaoMaiUI Web bridge fixtures require the published optional
-  `tigr_net`, `tigr_sha256`, and `tigr_base64` dependency roots. The native
-  accessibility fixture passes from the source checkout; Web fixture execution
-  remains a dependency-path/install validation item, not a claim of full Web
-  parity for the native desktop manager.
+- The standalone DaoMaiUI fixtures pass after installing the pinned optional
+  dependency roots: `test_native_accessibility.tg`, `test_web_bridge.tg`,
+  `test_web_server.tg`, and `test_shared_view.tg`. This verifies the module
+  contracts; it does not claim full Web parity for the native desktop manager.
