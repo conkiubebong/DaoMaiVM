@@ -39,3 +39,8 @@ None of the above adds hardware virtualization itself (no KVM/WHP/HVF bindings e
 (no dynamic-binary-translation engine reusing the compiler's x86-64 codegen exists yet), or
 multi-core guest scheduling (the pieces above are the building blocks, not a scheduler). Those
 remain unscoped future work, now unblocked at the language level.
+
+The launcher does not auto-select a compiler from a sibling `Tigr\work`
+directory. Use a `daomai` executable on `PATH`, pass `-Daomai`, or set
+`DAOMAIVM_COMPILER` to an explicitly pinned compiler artifact. This prevents a
+stale dirty-worktree binary from being used accidentally.
