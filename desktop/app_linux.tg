@@ -123,8 +123,25 @@ def main() -> None:
             selected = -1
         index: int = 0
         while index < len(manager.records):
-            if ui.button(manager.records[index].profile.name):
+            record = manager.records[index]
+            if ui.button(record.profile.name):
                 selected = index
+            if ui.begin_context_menu("vm-context-" + record.profile.id):
+                if ui.menu_item("Open tab"):
+                    selected = index
+                if ui.menu_item_enabled("Start", record.session.state == "stopped"):
+                    manager.start_requested(record.profile.id)
+                    manager.process_started(record.profile.id)
+                    selected = index
+                    notice = "Started " + record.profile.name + " from context menu"
+                if ui.menu_item_enabled("Stop", record.session.state == "running"):
+                    manager.process_stopped(record.profile.id)
+                    selected = index
+                    notice = "Stopped " + record.profile.name + " from context menu"
+                ui.menu_separator()
+                if ui.menu_item("Back to Manager"):
+                    selected = -1
+                ui.end_context_menu()
             index += 1
         ui.end_row()
 

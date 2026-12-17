@@ -89,7 +89,10 @@ The Linux native shell is available as `desktop/app_linux.tg` when the DaoMaiUI
 source checkout (or a release containing `daomaiui.platform.linux_x11`) is on
 the module path. Use the `linux` overlay so the POSIX network layer is selected
 instead of the default Windows module. It starts on the Manager tab, creates VM tabs, and exercises
-the typed lifecycle model without starting a guest process during UI startup:
+the typed lifecycle model without starting a guest process during UI startup.
+Right-clicking a VM tab opens the DaoMaiUI context menu with open/start/stop and
+return-to-manager actions; the same actions remain available through the local
+MCP inspector:
 
 ```powershell
 daomai build desktop/app_linux.tg --features ui-debug --path linux --path . --path E:\github\tigr_daomaiui --path modules\tigr_net --target linux-x64 --release -o work/daomaivm-linux
