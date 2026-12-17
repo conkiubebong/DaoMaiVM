@@ -13,9 +13,13 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Push-Location $root
 try {
-    if ($Daomai -eq "daomai") {
-        $workspaceCompiler = Join-Path (Split-Path $root -Parent) "Tigr\work\daomai-feature-compiler.exe"
-        if (Test-Path -LiteralPath $workspaceCompiler -PathType Leaf) { $Daomai = $workspaceCompiler }
+    # Do not silently select an arbitrary compiler from a sibling Tigr
+    # worktree. Those binaries may be stale or built from an unrelated dirty
+    # branch. Keep the normal PATH resolution reproducible; a caller that
+    # intentionally wants a specific compiler can pass -Daomai or set the
+    # task-scoped DAOMAIVM_COMPILER environment variable.
+    if ($Daomai -eq "daomai" -and $env:DAOMAIVM_COMPILER -ne "") {
+        $Daomai = $env:DAOMAIVM_COMPILER
     }
     $work = Join-Path $root "work"
     $exe = Join-Path $work "daomaivm.exe"

@@ -65,7 +65,9 @@ It creates the small workspace/data directories when needed, builds the
 preview only when missing, and launches the Manager with those paths selected.
 Use `-Workspace` and `-DataDir` to keep large images outside the checkout, or
 `-BuildOnly` for packaging and CI. `-CheckOnly` validates a new workspace/data
-layout without opening the UI.
+layout without opening the UI. The launcher resolves `daomai` from `PATH` by
+default and never guesses a compiler from a sibling worktree; use `-Daomai`
+or `DAOMAIVM_COMPILER` when a pinned compiler is required.
 
 Build the Android sparse conversion worker beside it:
 
