@@ -55,6 +55,10 @@ DISPLAY=:114 xdotool search --name DaoMaiVM mousemove --sync 60 153 click 1
 sleep 1
 after=$(curl --silent --show-error -H 'Host: 127.0.0.1:8766' -H 'Authorization: Bearer daomaivm-ui' http://127.0.0.1:8766/snapshot)
 echo "$after" | grep -q 'Linux VM 1'
+DISPLAY=:114 xdotool mousemove --sync 125 60 click 3
+sleep 1
+context=$(curl --silent --show-error -H 'Host: 127.0.0.1:8766' -H 'Authorization: Bearer daomaivm-ui' http://127.0.0.1:8766/snapshot)
+echo "$context" | grep -q 'Open tab'
 kill "$runner" 2>/dev/null || true
 wait "$runner" 2>/dev/null || true
 echo 'linux_ui_xvfb_smoke: PASS'
