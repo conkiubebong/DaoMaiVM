@@ -77,3 +77,14 @@ SM-G990E AP archive was verified to contain both members. The generic
 `tigr_tar` package was audited first, but its file-backed Win32 layer conflicts
 with the existing `tigr_fs` FFI, so the desktop boundary uses the smaller
 adapter in `control/android_ap_tar_windows.tg`.
+
+## ARM software-emulation probe
+
+The external API 34 ARM64 image was also boot-probed with the compatibility
+backend on an x86_64 Windows host. The Android 14 kernel reached `/init`, loaded
+the virtio block modules, and detected the read-only system image. Android init
+then stopped because the single `system.img` did not provide the required
+`metadata` and dynamic-partition set. This is a successful architecture/backend
+probe, not a claim of a complete Android guest boot: the profile must carry the
+matching vendor/product/system_ext/metadata layout (or an equivalent complete
+boot bundle) before MCP can report `running`.
