@@ -22,12 +22,11 @@ smoke test.
 
 ## Skill baseline verification (2026-12-18)
 
-- DaoMaiUI `v0.3.22` remains the verified reproducible metadata baseline. Its independently
+- DaoMaiUI `v0.3.24` is now the verified reproducible metadata baseline. Its independently
   verified release ZIP has SHA-256
-  `18b3ddbc3cebad9108a21ea9e7925c8abd42680813b0c967a20ed31782818668`;
-  the embedded archive metadata is stale at `v0.3.21`, so the project pins the
-  external verified entry and records the mismatch rather than trusting the
-  embedded file.
+  `547944bde0c8446a95d19ae4e28b290e70ee3d9116cd3aab960f010e8a9f18be`;
+  the embedded archive metadata reports `latest=v0.3.24` and includes the
+  verified v0.3.23 entry.
 - DaoMai `0.2.31` reports `{"mcp":true,"transport":"stdio","feature":"mcp",
   "implies":["ui-debug"],"ui_inspector":true,"server":"daomaiui.debug.mcp"}`.
 - `tests/run_daomaiui_mcp_smoke.ps1` passes with the released compiler and

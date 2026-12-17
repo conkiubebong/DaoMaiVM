@@ -14,12 +14,12 @@ being satisfied by a developer-local checkout. The Windows UI release build
 and MCP smoke were rerun after installation.
 
 The public lock entries were also refreshed and verified for `tigr_daomaiui
-v0.3.22`, `tigr_net v0.3.2`, `tigr_json v0.4.3`, `tigr_base64 v0.2.2`,
+v0.3.24`, `tigr_net v0.3.2`, `tigr_json v0.4.3`, `tigr_base64 v0.2.2`,
 `tigr_sha256 v0.4.0`, `tigr_serial v0.2.2`, and `tigr_elf v0.2.1`. The lockfile contains one entry per package; the previous
 duplicate `tigr_lz4` entry was removed.
 
-The lock is pinned to `tigr_daomaiui v0.3.22`. This workspace additionally
-pairs the v0.3.22 DaoMaiUI MCP/debug surface with a local product overlay on the
+The lock is pinned to `tigr_daomaiui v0.3.24`. This workspace additionally
+pairs the v0.3.24 DaoMaiUI MCP/debug surface with a local product overlay on the
 installed/source debug server and snapshot module, adding a
 bounded authenticated `/pick?x=&y=` and `/events` endpoints used by `ui_pick`
 and `ui_events`. The patch is

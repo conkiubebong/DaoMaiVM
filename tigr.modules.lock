@@ -128,9 +128,9 @@ sha256 = "b81de513dec496f446a95c99a5479cf3718434a2b1350b2b1f622d1a0caa2b68"
 
 [[package]]
 name = "tigr_daomaiui"
-version = "v0.3.22"
-url = "https://github.com/conkiubebong/tigr_daomaiui/releases/download/v0.3.22/tigr_daomaiui-v0.3.22.zip"
-sha256 = "18b3ddbc3cebad9108a21ea9e7925c8abd42680813b0c967a20ed31782818668"
+version = "v0.3.24"
+url = "https://github.com/conkiubebong/tigr_daomaiui/releases/download/v0.3.24/tigr_daomaiui-v0.3.24.zip"
+sha256 = "547944bde0c8446a95d19ae4e28b290e70ee3d9116cd3aab960f010e8a9f18be"
 
 [[package]]
 name = "tigr-anything"
