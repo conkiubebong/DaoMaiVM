@@ -64,6 +64,14 @@ def find_android_vendor_companion(system_path: str) -> str:
     return candidate if exists(candidate) else ""
 
 
+def find_android_metadata_companion(system_path: str) -> str:
+    """Find an optional writable Android metadata image beside system.img."""
+    parent: str = _parent(system_path)
+    if parent == "": return ""
+    candidate: str = parent + "\\metadata.img"
+    return candidate if exists(candidate) else ""
+
+
 def find_android_ap_companion(system_path: str) -> str:
     """Find a nearby Samsung-style AP archive without opening its payload.
 

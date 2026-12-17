@@ -1,4 +1,4 @@
-from control.android_system_windows import android_system_boot_ready, classify_android_system_image, find_android_ap_companion, find_android_boot_companion, find_android_vendor_companion
+from control.android_system_windows import android_system_boot_ready, classify_android_system_image, find_android_ap_companion, find_android_boot_companion, find_android_vendor_companion, find_android_metadata_companion
 from tigrfs_windows import exists, remove_file, write_file
 
 path = "work\\android-system-header-test.img"
@@ -27,6 +27,10 @@ assert find_android_boot_companion(path) == boot_path
 vendor_path = "work\\vendor.img"
 write_file(vendor_path, [1, 2, 3, 4])
 assert find_android_vendor_companion(path) == vendor_path
+metadata_path = "work\\metadata.img"
+write_file(metadata_path, [1, 2, 3, 4])
+assert find_android_metadata_companion(path) == metadata_path
+remove_file(metadata_path)
 remove_file(vendor_path)
 remove_file(boot_path)
 assert find_android_boot_companion(path) == ""

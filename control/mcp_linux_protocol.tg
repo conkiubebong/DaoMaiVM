@@ -118,6 +118,7 @@ def handle_linux_mcp_line(line: str, manager: VmManager,
             ',"state":' + _json_string(record.session.state) +
             ',"system_image_path":' + _json_string(record.profile.system_image_path) +
             ',"vendor_image_path":' + _json_string(record.profile.vendor_image_path) +
+            ',"metadata_image_path":' + _json_string(record.profile.metadata_image_path) +
             ',"data_path":' + _json_string(record.profile.data_path) +
             ',"data_size_mb":' + str(record.profile.data_size_mb) +
             ',"data_format":' + _json_string(record.profile.data_format) + '}'))

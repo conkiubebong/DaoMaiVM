@@ -53,7 +53,8 @@ class VmManager:
             raise ValueError("VM registry limit reached")
         native_boot_artifacts_supported: bool = (profile.vendor_ramdisk_path == "" and
                                                  profile.dtb_path == "" and
-                                                 profile.vendor_image_path == "")
+                                                 profile.vendor_image_path == "" and
+                                                 profile.metadata_image_path == "")
         # The currently verified Windows native crosvm profile can boot a
         # kernel/initramfs, but its upstream block-backend lifecycle panics
         # when a disk is configured. Keep image-backed VMs on the compatibility
