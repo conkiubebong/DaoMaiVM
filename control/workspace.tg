@@ -51,6 +51,7 @@ def _profile_json(profile: VmProfile) -> str:
             ',"data_format":' + _json_text(profile.data_format) +
             ',"initrd_path":' + _json_text(profile.initrd_path) +
             ',"vendor_ramdisk_path":' + _json_text(profile.vendor_ramdisk_path) +
+            ',"vendor_image_path":' + _json_text(profile.vendor_image_path) +
             ',"dtb_path":' + _json_text(profile.dtb_path) +
             ',"disk_format":' + _json_text(profile.disk_format) +
             ',"firmware_path":' + _json_text(profile.firmware_path) +
@@ -94,7 +95,8 @@ def _profile_from_json(source: str) -> VmProfile:
                         obj.text("data_format", obj.text("disk_format", "raw")),
                         obj.text("initrd_path", ""),
                         obj.text("vendor_ramdisk_path", ""),
-                        obj.text("dtb_path", ""))
+                        obj.text("dtb_path", ""),
+                        obj.text("vendor_image_path", ""))
     validate_profile(profile)
     return profile
 

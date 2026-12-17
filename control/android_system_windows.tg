@@ -56,6 +56,14 @@ def find_android_boot_companion(system_path: str) -> str:
     return ""
 
 
+def find_android_vendor_companion(system_path: str) -> str:
+    """Find a matching generic vendor partition beside system.img."""
+    parent: str = _parent(system_path)
+    if parent == "": return ""
+    candidate: str = parent + "\\vendor.img"
+    return candidate if exists(candidate) else ""
+
+
 def find_android_ap_companion(system_path: str) -> str:
     """Find a nearby Samsung-style AP archive without opening its payload.
 

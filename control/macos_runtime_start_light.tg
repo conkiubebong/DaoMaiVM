@@ -21,6 +21,7 @@ def _plan(record, executable: str) -> VmLaunchPlan:
     if profile.dtb_path != "": args += ["-dtb", profile.dtb_path]
     if profile.disk_path != "": args += ["-drive", "file=" + profile.disk_path + ",if=virtio,format=" + profile.disk_format]
     if profile.system_image_path != "": args += ["-drive", "file=" + profile.system_image_path + ",if=virtio,format=raw,readonly=on"]
+    if profile.vendor_image_path != "": args += ["-drive", "file=" + profile.vendor_image_path + ",if=virtio,format=raw,readonly=on"]
     if profile.data_path != "": args += ["-drive", "file=" + profile.data_path + ",if=virtio,format=" + profile.data_format]
     if profile.iso_path != "": args += ["-cdrom", profile.iso_path]
     if profile.network_mode == "none":

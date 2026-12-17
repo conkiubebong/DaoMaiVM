@@ -71,6 +71,13 @@ def test_android_vendor_dtb_profile() -> None:
         "images/merged-ramdisk.img", "images/vendor-ramdisk.img", "images/vendor.dtb")
     plan = build_vm_launch_plan(profile, "compatibility-backend", "tcg")
     assert plan.args[plan.args.index("-dtb") + 1] == "images/vendor.dtb"
+    vendor_image = VmProfile(
+        "android-vendor-image", "Android vendor image", "aarch64", "virt", 512, 1,
+        "", "", "raw", "images/Image", "none", "", "", [], "android", "",
+        "images/system.img", "data/vendor-image.img", 512, "raw", "images/ramdisk.img",
+        "", "", "images/vendor.img")
+    vendor_plan = build_vm_launch_plan(vendor_image, "compatibility-backend", "tcg")
+    assert "file=images/vendor.img,if=virtio,format=raw,readonly=on" in vendor_plan.args
 
 
 def test_small_architecture_profiles() -> None:
