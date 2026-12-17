@@ -3,11 +3,11 @@
 ## Active wave
 
 - Branch: `main`
-- Last merged wave: DaoMaiVM macOS DaoMaiUI Manager integration (`v0.1.12`)
+- Last merged wave: DaoMaiVM DaoMaiUI v0.3.24 lock/release integration (`v0.1.14`)
 - Current wave: Android architecture-aware AVD routing
-- Base: `main` at `5d84ef9`
-- Delivered in this wave: per-architecture AVD keys/ports, persistent-data
-  default, explicit wipe opt-in, and live x86_64 MCP boot/reap verification.
+- Base: `main` at `5ed7b70`
+- Delivered in this wave: published DaoMaiUI v0.3.24 lock update, verified
+  remote ZIP hash/metadata, and release-aware documentation.
 - Remaining host gate: provision ARMv7/ARM64 AVDs before claiming those live
   architecture lifecycles.
 
