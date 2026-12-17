@@ -2,11 +2,12 @@
 
 ## Active wave
 
-- Branch: `codex/macos-lifecycle-restart-safety`
-- Project owner: DaoMaiVM native macOS restore lifecycle
-- Base: `origin/main` at `71d2810`
-- Scope: persist a bounded post-install marker, avoid reinstalling an already
-  installed macOS guest on every start, and release native handles on failures.
+- Branch: `codex/release-0.1.5`
+- Project owner: DaoMaiVM release after macOS lifecycle hardening
+- Base: `origin/main` at `d64a34f`
+- Scope: align the Tigr package manifest with v0.1.5 after persisting a bounded
+  post-install marker, avoid reinstalling an already installed macOS guest on
+  every start, and releasing native handles on failures.
 - Required gates: macOS native-source marker gate, locked Rust protocol smoke,
   macOS cross-compile gates, then staged-file and main/remote review.
 
