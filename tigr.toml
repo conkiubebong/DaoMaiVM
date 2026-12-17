@@ -1,6 +1,6 @@
 [package]
 name = "daomaivm"
-version = "0.1.16"
+version = "0.1.17"
 tigr = "0.3"
 
 [features]

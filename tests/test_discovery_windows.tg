@@ -1,4 +1,4 @@
-from control.discovery_windows import find_native_microvm, find_native_microvm_alt, find_program, find_compatibility_backend, has_whpx
+from control.discovery_windows import find_native_microvm, find_native_microvm_alt, find_program, find_compatibility_backend, has_whpx, android_avd_registered_for_arch
 from tigrfs_windows import exists
 
 
@@ -6,6 +6,9 @@ def main() -> None:
     path = find_program("cmd.exe")
     assert path != ""
     assert find_program("daomaivm-program-that-does-not-exist") == ""
+    # An unset explicit AVD home remains permissive because the emulator owns
+    # the host-global lookup in that mode.
+    assert android_avd_registered_for_arch("arm64-v8")
     # QEMU is installed by the development bootstrap; this also verifies the
     # standard winget location is searched when PATH is stale.
     assert find_compatibility_backend("x86_64") != ""
