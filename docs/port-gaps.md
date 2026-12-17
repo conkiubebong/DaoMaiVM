@@ -27,7 +27,7 @@ smoke test.
   `547944bde0c8446a95d19ae4e28b290e70ee3d9116cd3aab960f010e8a9f18be`;
   the embedded archive metadata reports `latest=v0.3.24` and includes the
   verified v0.3.23 entry.
-- DaoMai `0.2.31` reports `{"mcp":true,"transport":"stdio","feature":"mcp",
+- DaoMai `0.2.32` reports `{"mcp":true,"transport":"stdio","feature":"mcp",
   "implies":["ui-debug"],"ui_inspector":true,"server":"daomaiui.debug.mcp"}`.
 - `tests/run_daomaiui_mcp_smoke.ps1` passes with the released compiler and
   verifies health, manager snapshot, bounded HTTP/native-MCP PPM screenshot,
