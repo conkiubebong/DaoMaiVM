@@ -3,7 +3,7 @@
 | Host | Control/process path | Desktop shell | Evidence |
 |---|---|---|---|
 | Windows x64 | `proc_windows`, local control protocol, host hypervisor capability probe | DaoMaiUI Win32 | native UI build, ISO/profile smoke |
-| Linux x64 | `proc_linux` + `tigr_posix`, workspace, bounded raw-storage filesystem adapter and lightweight MCP stdio companion | DaoMaiUI headless core; native window backend pending | process, workspace, storage, live VM/QMP WSL smoke and MCP WSL smoke; native window pending |
+| Linux x64 | `proc_linux` + `tigr_posix`, workspace, bounded raw-storage filesystem adapter and lightweight MCP stdio companion | DaoMaiUI X11 source adapter + Linux Manager shell; packaged lock remains v0.3.22 | Linux ELF compile, no-display exit, X11 C shim `-Werror`, render/key contracts; real X-server click smoke pending |
 | macOS x64/arm64 | target-neutral core, Darwin process lifecycle, bounded pipe capture, workspace restore/save, bounded raw data create/resize/full clone and focused Unix-socket control transport; native restore helper now owns IPSW install/start/stop on Darwin | DaoMaiUI native backend remains pending | companion builds, signed helper CI and protocol smoke; actual IPSW install/runtime smoke still required |
 | Android arm64/armv7 | target-neutral profile/backend/session core builds for both targets | no mobile shell/process adapter yet | `tests/run_portable_targets.ps1`; tracked as port work, not claimed complete |
 
@@ -66,8 +66,9 @@ format through the Darwin filesystem adapter. The remaining platform task is
 native pipe/socket/UI smoke testing on actual macOS hardware.
 
 The module audit also checked the installed `tigr_window` package and
-DaoMaiUI sources: its Linux implementation is an explicit X11/Wayland stub,
-and DaoMaiUI has no published Cocoa window adapter. The target registry alone
-does not prove a native window backend. These are framework gaps, not
-DaoMaiVM runtime failures, and remain visible until the corresponding public
-modules are released and consumed.
+DaoMaiUI sources: the DaoMaiUI source tree now contains a bounded X11 adapter,
+but DaoMaiVM's reproducible lock still points at the published v0.3.22 package
+until the newer asset is uploaded and hash-verified. DaoMaiUI still has no
+published Cocoa window adapter. The target registry alone does not prove a
+native window backend; the missing X-server and macOS runtime smokes remain
+explicit gates rather than being inferred from compilation.

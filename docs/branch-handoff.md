@@ -2,14 +2,12 @@
 
 ## Active wave
 
-- Branch: `codex/linux-ui-mcp`
-- Project owner: DaoMaiVM Linux Manager inspector integration
-- Base: `origin/main` at `c68f595`
-- Scope: consume DaoMaiUI's bounded debug action queue from the Linux native
-  Manager shell; preserve typed VM lifecycle and loopback-only MCP behavior.
-- Required gates: Linux release build with `--features ui-debug` against the
-  DaoMaiUI source backend, no-display exit, DaoMaiUI debug-server action fixture,
-  and a scoped diff review.
+- Branch: `codex/docs-linux-x11-status`
+- Project owner: DaoMaiVM platform evidence ledger
+- Base: `origin/main` at `3d300f5`
+- Scope: reconcile platform/port/design docs with the merged Linux X11 source
+  adapter while keeping the v0.3.22 reproducible lock and runtime gaps explicit.
+- Required gates: scoped documentation diff and final main/remote status review.
 
 Before a scoped commit, run the affected Tigr/MCP gates, inspect the staged file
 list, and keep this mapping with the handoff. At wave end, audit branch and

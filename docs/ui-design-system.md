@@ -58,5 +58,7 @@ space is constrained. These are design references, not runtime dependencies:
 The design-system wave is not complete until the native Windows build has
 runtime screenshots for Manager, VM detail, Console, Logs, and context menu;
 each screenshot must show the intended pane hierarchy and all visible controls.
-Linux and macOS remain framework-capability gaps until DaoMaiUI publishes their
-native window adapters.
+Linux has a source-level X11 adapter and a DaoMaiVM Manager shell, but remains
+an integration gate until a real X-server smoke and a published package are
+available. macOS remains a framework-capability gap until DaoMaiUI publishes a
+native Cocoa adapter.
