@@ -45,9 +45,13 @@ try {
     $process = Start-Process -FilePath $emu -ArgumentList $args -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -WindowStyle Hidden
     $deadline = (Get-Date).AddSeconds(240)
     $ready = $false
+    $serialPattern = [regex]::Escape($serial)
     while ((Get-Date) -lt $deadline -and -not $process.HasExited) {
-        $devices = @(& $adb devices 2>$null)
-        if ($devices -match ([regex]::Escape($serial) + '\s+device\s*$')) {
+        # Some adb-compatible clients render the device table as one decorated
+        # line instead of one record per line. Match the serial/state tokens,
+        # not an end-of-line layout, while still requiring the exact device.
+        $devices = ((& $adb devices 2>$null) -join "`n")
+        if ($devices -match ("(^|\s)" + $serialPattern + "\s+device(\s|$)")) {
             $ready = $true
             break
         }

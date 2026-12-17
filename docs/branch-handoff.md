@@ -2,13 +2,13 @@
 
 ## Active wave
 
-- Branch: `codex/release-0.1.8`
-- Project owner: DaoMaiVM external Android system-image workflow release
-- Base: `origin/main` at `3568202`
-- Scope: release the bounded external AOSP `system.img` preflight and its
-  shared-read-only/private-data launch-plan assertion.
-- Required gates: external Android image smoke, Tigr compatibility tests,
-  staged-file review, then merge and tag.
+- Branch: `codex/release-0.1.9`
+- Project owner: DaoMaiVM Android ADB lifecycle reliability release
+- Base: `origin/main` at `f17176e`
+- Scope: accept decorated/single-line adb device tables while retaining exact
+  serial/state matching in the managed Android API 35 boot smoke.
+- Required gates: managed Android boot smoke (`sys.boot_completed=1`), Tigr
+  compatibility tests, staged-file review, then merge and tag.
 
 Before a scoped commit, run the affected Tigr/MCP gates, inspect the staged file
 list, and keep this mapping with the handoff. At wave end, audit branch and
