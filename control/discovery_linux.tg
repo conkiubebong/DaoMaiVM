@@ -1,8 +1,41 @@
 """Linux host capability probes used by the portable control companion."""
 
-from tigrfs_linux import exists
+from tigrfs_linux import exists, read_dir
+from proc_command import LOOK_OK, ProcLook
+from proc_linux import proc_find_program, proc_getenv
 
 
 def has_kvm_linux() -> bool:
     """Return true only when the KVM device is actually present."""
     return exists("/dev/kvm")
+
+
+def linux_interface_names() -> list[str]:
+    """List kernel interface names without pulling the socket FFI into the UI."""
+    names: list[str] = []
+    try:
+        for entry in read_dir("/sys/class/net"):
+            names.append(entry.name)
+    except ValueError:
+        pass
+    return names
+
+
+def find_compatibility_backend_linux(arch: str) -> str:
+    """Find the configured Linux compatibility executable without a shell."""
+    override = proc_getenv("DAOMAIVM_BACKEND")
+    if override != "":
+        return override if exists(override) else ""
+    names: list[str] = ["qemu-system-x86_64"]
+    if arch == "aarch64": names = ["qemu-system-aarch64"]
+    elif arch == "armv6" or arch == "armv7": names = ["qemu-system-arm"]
+    elif arch == "riscv32": names = ["qemu-system-riscv32"]
+    elif arch == "riscv64": names = ["qemu-system-riscv64"]
+    elif arch == "mips": names = ["qemu-system-mips"]
+    elif arch == "mips64": names = ["qemu-system-mips64"]
+    elif arch == "ppc64": names = ["qemu-system-ppc64"]
+    elif arch == "sparc64": names = ["qemu-system-sparc64"]
+    for name in names:
+        look: ProcLook = proc_find_program(name, proc_getenv("PATH"), False)
+        if look.status == LOOK_OK: return look.path
+    return ""

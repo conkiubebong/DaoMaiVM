@@ -1,11 +1,6 @@
 """Minimal Linux Unix-socket QMP action path without the dynamic JSON runtime."""
 
-from posix import posix_close, posix_poll, posix_read, posix_write_all
-
-@extern("C", dll="libc.so.6", name="socket")
-def _socket(family: i32, kind: i32, protocol: i32) -> i32: pass
-@extern("C", dll="libc.so.6", name="connect")
-def _connect(fd: i32, address: list[int], length: u32) -> i32: pass
+from tigr_net.linux.sys import SYS_EV_READ, sys_close, sys_connect, sys_poll, sys_recv, sys_send, sys_socket
 
 AF_UNIX: int = 1
 SOCK_STREAM: int = 1
@@ -14,35 +9,22 @@ READ_LIMIT: int = 65536
 _COMMANDS: list[str] = ["query-status", "stop", "cont", "system_powerdown", "system_reset", "query-cpus-fast", "query-memory-size-summary"]
 
 
-def _pack(data: list[u8]) -> list[int]:
-    words: list[int] = []
-    offset: int = 0
-    while offset < len(data):
-        word: int = 0
-        index: int = 0
-        while index < 8 and offset + index < len(data):
-            word = word | (int(data[offset + index]) << (index * 8))
-            index += 1
-        words.append(word)
-        offset += 8
-    if len(words) == 0: words.append(0)
-    return words
-
-
-def _write_bytes(data: list[u8]) -> list[int]:
-    output: list[int] = []
-    for byte in data:
-        output.append(int(byte))
-    return output
-
-
-def _address(path: str) -> list[int]:
+def _address(path: str) -> list[u8]:
     if path == "" or path.find("\x00") >= 0: raise ValueError("QMP socket path is invalid")
     raw: list[u8] = path.encode_utf8z()
     if len(raw) > 104: raise ValueError("QMP socket path is too long")
     encoded: list[u8] = [u8(1), u8(0)]
     for byte in raw: encoded.append(byte)
-    return _pack(encoded)
+    return encoded
+
+
+def _send_bytes(fd: int, data: list[u8]) -> bool:
+    sent: int = 0
+    while sent < len(data):
+        count = sys_send(fd, data, sent, len(data) - sent)
+        if count <= 0: return False
+        sent += count
+    return True
 
 
 def _request(command: str, request_id: int) -> list[u8]:
@@ -52,7 +34,7 @@ def _request(command: str, request_id: int) -> list[u8]:
 
 def _read_reply(fd: int, timeout_ms: int) -> str:
     fds: list[int] = [fd]
-    events: list[int] = [POLLIN]
+    events: list[int] = [SYS_EV_READ]
     revents: list[int] = [0]
     output: list[u8] = []
     waited: int = 0
@@ -63,14 +45,15 @@ def _read_reply(fd: int, timeout_ms: int) -> str:
         slice_ms: int = timeout_ms - waited
         if slice_ms > 100:
             slice_ms = 100
-        if posix_poll(fds, events, revents, slice_ms) <= 0:
+        if sys_poll(fds, events, revents, 1, slice_ms) <= 0:
             waited += slice_ms
             continue
-        data: list[int] = []
-        count: int = posix_read(fd, data, READ_LIMIT - len(output))
+        data: list[u8] = []
+        while len(data) < 1024: data.append(u8(0))
+        count: int = sys_recv(fd, data, 0, 1024)
         if count <= 0: return output.decode_utf8()
         index: int = 0
-        while index < len(data) and len(output) < READ_LIMIT:
+        while index < count and len(output) < READ_LIMIT:
             output.append(u8(data[index]))
             index += 1
         text: str = output.decode_utf8()
@@ -83,22 +66,22 @@ def _read_reply(fd: int, timeout_ms: int) -> str:
 def qmp_action_linux_light(path: str, command: str, request_id: int) -> str:
     if command not in _COMMANDS: return "QMP command is not allowlisted"
     if path == "" or path.find("\x00") >= 0: return "QMP socket path is invalid"
-    fd: int = int(_socket(i32(AF_UNIX), i32(SOCK_STREAM), i32(0)))
+    fd: int = sys_socket(AF_UNIX, SOCK_STREAM)
     if fd < 0: return "QMP socket creation failed"
     try:
         address = _address(path)
         raw_path: list[u8] = path.encode_utf8z()
-        if int(_connect(i32(fd), address, u32(2 + len(raw_path)))) != 0:
+        if sys_connect(fd, address) != 0:
             return "QMP socket connection failed"
         _read_reply(fd, 1500)
         capabilities = _request("qmp_capabilities", request_id + 1000000)
-        if posix_write_all(fd, _write_bytes(capabilities)) != 0: return "QMP socket write failed"
+        if not _send_bytes(fd, capabilities): return "QMP socket write failed"
         _read_reply(fd, 1500)
         request = _request(command, request_id)
-        if posix_write_all(fd, _write_bytes(request)) != 0: return "QMP socket write failed"
+        if not _send_bytes(fd, request): return "QMP socket write failed"
         reply: str = _read_reply(fd, 1500)
         if reply.find('"return"') >= 0: return "return"
         if reply.find('"error"') >= 0: return "error"
         return "no QMP response"
     finally:
-        posix_close(fd)
+        sys_close(fd)
