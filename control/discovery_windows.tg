@@ -179,6 +179,27 @@ def android_avd_registered_for_arch(arch: str) -> bool:
     return exists(home + "\\" + name + ".ini") or exists(home + "\\" + name + ".avd\\config.ini")
 
 
+def android_avd_arch_supported_by_host(arch: str) -> bool:
+    """Reject ARM system images that the desktop emulator cannot execute.
+
+    The Android emulator requires the system image ABI to match the host
+    architecture. Unknown host strings stay permissive so a future host
+    adapter can make the decision itself.
+    """
+    host = proc_getenv("PROCESSOR_ARCHITEW6432")
+    if host == "": host = proc_getenv("PROCESSOR_ARCHITECTURE")
+    if host == "": return True
+    host = host.lower()
+    guest_key = android_avd_arch_key(arch)
+    if host == "amd64" or host == "x86_64":
+        return guest_key == "X86_64" or guest_key == "X86"
+    if host == "x86" or host == "i386":
+        return guest_key == "X86"
+    if host == "arm64" or host == "aarch64":
+        return guest_key == "AARCH64" or guest_key == "ARMV7"
+    return True
+
+
 def android_avd_wipe_data() -> bool:
     value = proc_getenv("DAOMAIVM_ANDROID_AVD_WIPE_DATA")
     return value == "1" or value.lower() == "true" or value.lower() == "yes"
