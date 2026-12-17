@@ -25,8 +25,15 @@ gates.
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\run_tests.ps1
 powershell -ExecutionPolicy Bypass -File .\tests\run_daomaiui_mcp_smoke.ps1
+$env:DAOMAIVM_MEMORY_COMPILER = 'C:\path\to\daomai-0.2.31.exe'
+$env:DAOMAIVM_COMPILER_TESTS = 'C:\path\to\Tigr\compiler\tests\check_mem.ps1'
 powershell -ExecutionPolicy Bypass -File .\tests\run_full_verification.ps1 -SkipLive
 ```
+
+The verification scripts require an explicitly pinned compiler and official
+ownership-test driver. They never guess from a sibling `Tigr\work` directory;
+pass `-MemoryCompiler`/`-CompilerTests` directly or set the two environment
+variables shown above.
 
 When the external generic Android API 35 AVD is installed, include its real
 boot lifecycle gate with `-IncludeAndroidGeneric`.
