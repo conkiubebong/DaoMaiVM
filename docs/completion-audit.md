@@ -1,0 +1,45 @@
+# DaoMaiVM completion audit
+
+This is the current evidence ledger for the requested lightweight VM workspace.
+It deliberately separates runtime evidence from cross-compilation and host-only
+gates.
+
+| Requirement | Current evidence | State |
+|---|---|---|
+| Manager opens first, VM tabs and right-click actions | `desktop/app_windows.tg`, UI source gate, DaoMaiUI MCP smoke | PASS on Windows |
+| MCP can read/control UI | `ui_snapshot`, `ui_events`, `ui_pick`, authenticated semantic actions; runtime smoke | PASS |
+| Tests use Tigr/`daomai run` | `run_tests.ps1`, all `tests/test_*.tg` | PASS |
+| Memory/churn regression | `run_memory_audit.ps1` with DaoMai 0.2.31: `single_live=5`, `churn_live=0`, `wide_shape_live=0`, `mmio_fixed_live=0`; compiler `check_mem.ps1`: 54/54 | PASS |
+| ISO/IMG profiles and network/storage actions | full verification: workspace, storage, NAT/LAN/ports, clone/resize; QEMU kernel/initrd boot marker smoke | PASS on Windows/WSL; ISO console-level guest marker remains image/firmware dependent |
+| Android `system.img` import | real Samsung image classification plus AP/boot extraction smoke; live ADB worker; generic API 35 AVD lifecycle smoke | PASS import and live ADB on the connected device; generic API 35 now boots through the managed smoke (`sys.boot_completed=1`, x86_64, Android 15) with wrapper/child cleanup; Samsung boot still needs matching runtime bundles |
+| macOS 27 IPSW import | Apple Silicon restore image is stored externally and `.ipsw` profile detection/guard is tested | PASS import/guard; boot still requires the native Apple Silicon guest backend |
+| Windows accelerated lifecycle | WHPX/native process/control smoke | PASS on this host |
+| Cloud Hypervisor specialized backend | Source-built Linux binary plus version/API/kernel probe | PASS source/API; live start requires KVM |
+| Fast launch preflight | `run_daomaivm.ps1 -Doctor` checks compiler, manifest, overlay and paths | PASS |
+| Linux lifecycle | WSL process/QMP/MCP smoke | PASS software path; KVM host-gated |
+| macOS target | ARM64/x64 companion builds, signed helper CI, native restore/start/stop bridge and protocol smoke | Source/contract PASS; actual IPSW install/boot and native DaoMaiUI window remain Apple-host gated |
+| Compiler closure ownership | DaoMai 0.2.31 official ownership fixtures pass 54/54; no new leak in the DaoMaiVM audit | PASS for current scope; future upstream callback extensions remain separate |
+
+## Canonical commands
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\run_tests.ps1
+powershell -ExecutionPolicy Bypass -File .\tests\run_daomaiui_mcp_smoke.ps1
+powershell -ExecutionPolicy Bypass -File .\tests\run_full_verification.ps1 -SkipLive
+```
+
+When the external generic Android API 35 AVD is installed, include its real
+boot lifecycle gate with `-IncludeAndroidGeneric`.
+
+The full verification result is only promoted to complete on a host that also
+passes the relevant native macOS and Linux KVM gates. A compatibility or
+cross-build result is never relabeled as native acceleration.
+
+Latest host probe on the current Windows/WSL machine:
+
+```text
+linux_kvm_probe: SKIP /dev/kvm unavailable
+macos_helper_check: PASS (locked Rust parser/probe build)
+compiler_memory_gate: PASS (54/54, DaoMai 0.2.31)
+memory_audit: PASS (single_live=5, churn_live=0, wide_shape_live=0, mmio_fixed_live=0)
+```
