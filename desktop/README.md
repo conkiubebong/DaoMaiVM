@@ -94,7 +94,8 @@ Right-clicking a VM tab opens the DaoMaiUI context menu with open/start/stop and
 return-to-manager actions, plus NAT/none and each detected non-loopback LAN
 interface while the VM is stopped. The Manager also lets a new Linux VM inherit
 the selected network mode/interface. The same lifecycle and network actions
-remain available through the local MCP inspector:
+remain available through the authenticated local MCP inspector, including the
+semantic `network_vm:<id>:nat|none|lan[:interface]` action:
 
 ```powershell
 daomai build desktop/app_linux.tg --features ui-debug --path linux --path . --path E:\github\tigr_daomaiui --path modules\tigr_net --target linux-x64 --release -o work/daomaivm-linux

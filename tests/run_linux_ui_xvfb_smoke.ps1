@@ -55,6 +55,10 @@ DISPLAY=:114 xdotool search --name DaoMaiVM mousemove --sync 60 153 click 1
 sleep 1
 after=$(curl --silent --show-error -H 'Host: 127.0.0.1:8766' -H 'Authorization: Bearer daomaivm-ui' http://127.0.0.1:8766/snapshot)
 echo "$after" | grep -q 'Linux VM 1'
+curl --silent --show-error -X POST -H 'Host: 127.0.0.1:8766' -H 'Authorization: Bearer daomaivm-ui' -H 'Content-Type: text/plain' --data 'network_vm:linux-1:none' http://127.0.0.1:8766/action | grep -q 'accepted'
+sleep 1
+network=$(curl --silent --show-error -H 'Host: 127.0.0.1:8766' -H 'Authorization: Bearer daomaivm-ui' http://127.0.0.1:8766/snapshot)
+echo "$network" | grep -q 'Network: none'
 DISPLAY=:114 xdotool mousemove --sync 125 60 click 3
 sleep 1
 context=$(curl --silent --show-error -H 'Host: 127.0.0.1:8766' -H 'Authorization: Bearer daomaivm-ui' http://127.0.0.1:8766/snapshot)

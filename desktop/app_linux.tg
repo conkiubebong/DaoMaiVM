@@ -120,6 +120,39 @@ def main() -> None:
                         manager.process_stopped(requested_id)
                         notice = "Stopped through MCP"
                 index += 1
+        elif ui_action.find("network_vm:") == 0:
+            network_parts = ui_action.split(":")
+            if len(network_parts) >= 3:
+                requested_id = network_parts[1]
+                requested_mode = network_parts[2]
+                requested_interface = network_parts[3] if len(network_parts) >= 4 else ""
+                index = 0
+                while index < len(manager.records):
+                    record = manager.records[index]
+                    if record.profile.id == requested_id:
+                        selected = index
+                        if record.session.state != "stopped":
+                            notice = "Stop the VM before changing its network"
+                        elif requested_mode != "nat" and requested_mode != "none" and requested_mode != "lan":
+                            notice = "Invalid network mode"
+                        elif requested_mode == "lan" and requested_interface == "":
+                            notice = "LAN interface is required"
+                        else:
+                            valid_interface = requested_mode != "lan"
+                            interface_index = 0
+                            while interface_index < len(lan_interfaces):
+                                lan_item = lan_interfaces[interface_index]
+                                if (not lan_item.is_loopback() and
+                                        lan_item.name == requested_interface):
+                                    valid_interface = True
+                                interface_index += 1
+                            if requested_mode == "lan" and not valid_interface:
+                                notice = "LAN interface was not found"
+                            else:
+                                record.profile.network_mode = requested_mode
+                                record.profile.network_interface = requested_interface if requested_mode == "lan" else ""
+                                notice = "Network set: " + requested_mode
+                    index += 1
         ui.begin_frame(inp)
         ui.begin_column()
         ui.label("DaoMaiVM  /  Linux Workspace")
