@@ -17,6 +17,7 @@ from daomaiui.debug.server import UiDebugServer
 from control.backend import HostCapabilities
 from control.manager import VmManager
 from control.profile import PortForward, VmProfile
+from tigr_net import interfaces
 
 
 #if feature("ui-debug")
@@ -50,11 +51,13 @@ class UiInspector:
 #endif
 
 
-def make_profile(index: int) -> VmProfile:
+def make_profile(index: int, network_mode: str = "nat",
+                 network_interface: str = "") -> VmProfile:
     vm_id = "linux-" + str(index)
     return VmProfile(vm_id, "Linux VM " + str(index), "x86_64", "q35",
-                     1024, 2, "", "", "raw", "", "nat", "", "",
-                     [PortForward("tcp", "127.0.0.1", 22021 + index, 22)])
+                     1024, 2, "", "", "raw", "", network_mode, "", "",
+                     [PortForward("tcp", "127.0.0.1", 22021 + index, 22)],
+                     "linux", network_interface, "", "", 0, "raw", "", "", "")
 
 
 def main() -> None:
@@ -69,8 +72,11 @@ def main() -> None:
     # /dev/kvm; the control/MCP companion owns that host probe. This keeps the
     # graphical feature build free of the clock_gettime FFI collision between
     # tigrfs_linux and tigr_net.
-    host = HostCapabilities("linux", "x86_64", False, False, False, False,
+    host = HostCapabilities("linux", "x86_64", False, False, True, False,
                             False, False, False)
+    lan_interfaces = interfaces()
+    selected_network: str = "nat"
+    selected_interface: str = ""
     selected: int = -1
     next_vm: int = 1
     notice: str = "Ready"
@@ -84,7 +90,7 @@ def main() -> None:
         if ui_action == "manager":
             selected = -1
         elif ui_action == "new_vm":
-            profile = make_profile(next_vm)
+            profile = make_profile(next_vm, selected_network, selected_interface)
             manager.register(profile, host, "linux", "iso", False, True)
             selected = len(manager.records) - 1
             next_vm += 1
@@ -139,6 +145,25 @@ def main() -> None:
                     selected = index
                     notice = "Stopped " + record.profile.name + " from context menu"
                 ui.menu_separator()
+                if ui.menu_item_enabled("Use NAT localhost networking", record.session.state == "stopped"):
+                    record.profile.network_mode = "nat"
+                    record.profile.network_interface = ""
+                    notice = "NAT localhost networking enabled"
+                if ui.menu_item_enabled("Disable guest networking", record.session.state == "stopped"):
+                    record.profile.network_mode = "none"
+                    record.profile.network_interface = ""
+                    notice = "Guest networking disabled"
+                interface_index = 0
+                while interface_index < len(lan_interfaces):
+                    lan_item = lan_interfaces[interface_index]
+                    if (not lan_item.is_loopback() and
+                            ui.menu_item_enabled("Use LAN " + lan_item.name,
+                                                 record.session.state == "stopped")):
+                        record.profile.network_mode = "lan"
+                        record.profile.network_interface = lan_item.name
+                        notice = "LAN interface set: " + lan_item.name
+                    interface_index += 1
+                ui.menu_separator()
                 if ui.menu_item("Back to Manager"):
                     selected = -1
                 ui.end_context_menu()
@@ -150,11 +175,29 @@ def main() -> None:
             ui.label("Host: linux x86_64  /  KVM: probe via control companion")
             ui.label("NAT is the default; SSH forwarding is prepared per profile.")
             if ui.button("New Linux VM"):
-                profile = make_profile(next_vm)
+                profile = make_profile(next_vm, selected_network, selected_interface)
                 manager.register(profile, host, "linux", "iso", False, True)
                 selected = len(manager.records) - 1
                 next_vm += 1
                 notice = "Created " + profile.name
+            ui.label("Network")
+            if ui.button("NAT localhost"):
+                selected_network = "nat"
+                selected_interface = ""
+            if ui.button("No network"):
+                selected_network = "none"
+                selected_interface = ""
+            interface_index: int = 0
+            while interface_index < len(lan_interfaces):
+                lan_item = lan_interfaces[interface_index]
+                if not lan_item.is_loopback() and ui.button("LAN " + lan_item.name):
+                    selected_network = "lan"
+                    selected_interface = lan_item.name
+                interface_index += 1
+            if selected_network == "lan":
+                ui.label("Selected LAN: " + selected_interface)
+            else:
+                ui.label("Selected network: " + selected_network)
         else:
             record = manager.records[selected]
             ui.label(record.profile.name + "  /  " + record.profile.arch)
