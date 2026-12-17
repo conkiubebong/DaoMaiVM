@@ -19,7 +19,10 @@ foreach ($marker in @(
     'daomaivm_vz_restore_start',
     'daomaivm_vz_stop',
     'VZMacOSInstaller',
-    'VZVirtioBlockDeviceConfiguration'
+    'VZVirtioBlockDeviceConfiguration',
+    'daomaivm-installed',
+    'NSDataWritingAtomic',
+    'release_handle(handle)'
 )) {
     if ($objcText -notlike "*$marker*") { throw "missing native restore marker: $marker" }
 }

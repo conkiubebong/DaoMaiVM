@@ -113,6 +113,13 @@ static void copy_error(char *buffer, size_t length, NSError *error, NSString *fa
     set_error(buffer, length, error.localizedDescription ?: fallback);
 }
 
+static void release_handle(daomaivm_vz_handle *handle) {
+    if (handle == NULL) return;
+    handle->vm = nil;
+    handle->queue = nil;
+    free(handle);
+}
+
 int daomaivm_vz_restore_start(const char *restore_path,
                               const char *data_path,
                               const char *auxiliary_path,
@@ -137,6 +144,14 @@ int daomaivm_vz_restore_start(const char *restore_path,
             set_error(error_buffer, error_length, @"data disk is not reachable");
             return 22;
         }
+        // The auxiliary store is created before the first installation, so its
+        // existence alone is not a reliable "installed" marker. Keep a small
+        // sidecar beside the external data disk and only run Apple's installer
+        // once the installation callback has completed successfully.
+        NSURL *installed_url = [NSURL fileURLWithPath:
+            [[NSString stringWithUTF8String:data_path] stringByAppendingString:@".daomaivm-installed"]
+            isDirectory:NO];
+        BOOL already_installed = [installed_url checkResourceIsReachableAndReturnError:NULL];
 
         VZMacOSRestoreImage *restore_image = nil;
         NSError *error = nil;
@@ -202,19 +217,27 @@ int daomaivm_vz_restore_start(const char *restore_path,
         }
         handle->queue = dispatch_queue_create("org.daomaivm.virtualization", DISPATCH_QUEUE_SERIAL);
         handle->vm = [[VZVirtualMachine alloc] initWithConfiguration:configuration queue:handle->queue];
-        dispatch_semaphore_t installed = dispatch_semaphore_create(0);
-        __block NSError *install_error = nil;
-        VZMacOSInstaller *installer = [[VZMacOSInstaller alloc] initWithVirtualMachine:handle->vm restoreImageURL:restore_url];
-        dispatch_async(handle->queue, ^{
-            [installer installWithCompletionHandler:^(NSError *callback_error) {
-                install_error = callback_error;
-                dispatch_semaphore_signal(installed);
-            }];
-        });
-        if (dispatch_semaphore_wait(installed, dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_MIN)) != 0 || install_error != nil) {
-            copy_error(error_buffer, error_length, install_error, @"macOS installation failed");
-            free(handle);
-            return 30;
+        if (!already_installed) {
+            dispatch_semaphore_t installed = dispatch_semaphore_create(0);
+            __block NSError *install_error = nil;
+            VZMacOSInstaller *installer = [[VZMacOSInstaller alloc] initWithVirtualMachine:handle->vm restoreImageURL:restore_url];
+            dispatch_async(handle->queue, ^{
+                [installer installWithCompletionHandler:^(NSError *callback_error) {
+                    install_error = callback_error;
+                    dispatch_semaphore_signal(installed);
+                }];
+            });
+            if (dispatch_semaphore_wait(installed, dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_MIN)) != 0 || install_error != nil) {
+                copy_error(error_buffer, error_length, install_error, @"macOS installation failed");
+                release_handle(handle);
+                return 30;
+            }
+            NSData *marker = [NSData data];
+            if (![marker writeToURL:installed_url options:NSDataWritingAtomic error:&error]) {
+                copy_error(error_buffer, error_length, error, @"could not persist installation marker");
+                release_handle(handle);
+                return 32;
+            }
         }
         dispatch_semaphore_t started = dispatch_semaphore_create(0);
         __block NSError *start_error = nil;
@@ -226,7 +249,7 @@ int daomaivm_vz_restore_start(const char *restore_path,
         });
         if (dispatch_semaphore_wait(started, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_MIN)) != 0 || start_error != nil) {
             copy_error(error_buffer, error_length, start_error, @"macOS virtual machine start failed");
-            free(handle);
+            release_handle(handle);
             return 31;
         }
         *out_handle = handle;
@@ -259,9 +282,5 @@ int daomaivm_vz_stop(void *opaque, char *error_buffer, size_t error_length) {
 }
 
 void daomaivm_vz_release(void *opaque) {
-    daomaivm_vz_handle *handle = (daomaivm_vz_handle *)opaque;
-    if (handle == NULL) return;
-    handle->vm = nil;
-    handle->queue = nil;
-    free(handle);
+    release_handle((daomaivm_vz_handle *)opaque);
 }

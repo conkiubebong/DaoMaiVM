@@ -2,13 +2,13 @@
 
 ## Active wave
 
-- Branch: `codex/release-0.1.4`
-- Project owner: DaoMaiVM source release after verified Linux Manager work
-- Base: `origin/main` at `9b06d02`
-- Scope: align the Tigr package manifest with the new DaoMaiVM `v0.1.4` tag.
-- Required gates: full verification already passed on the base commit; rerun the
-  Linux Xvfb/MCP smoke after the manifest change, then staged-file and
-  main/remote review before tagging.
+- Branch: `codex/macos-lifecycle-restart-safety`
+- Project owner: DaoMaiVM native macOS restore lifecycle
+- Base: `origin/main` at `71d2810`
+- Scope: persist a bounded post-install marker, avoid reinstalling an already
+  installed macOS guest on every start, and release native handles on failures.
+- Required gates: macOS native-source marker gate, locked Rust protocol smoke,
+  macOS cross-compile gates, then staged-file and main/remote review.
 
 Before a scoped commit, run the affected Tigr/MCP gates, inspect the staged file
 list, and keep this mapping with the handoff. At wave end, audit branch and

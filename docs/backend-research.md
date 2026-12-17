@@ -189,7 +189,10 @@ before its first real start smoke; a helper that only reports availability is no
 accepted as a completed backend.
 
 `native/macos-helper` now contains the target-gated Rust package, entitlement
-template and bounded argv parser. Windows `cargo check` passes through the
+template, bounded argv parser and Objective-C restore/start/stop bridge. The
+bridge keeps the VM object in the long-lived helper, writes a bounded sidecar
+only after a successful first installation, and skips reinstalling the guest on
+subsequent starts. Windows `cargo check` passes through the
 non-macOS path and `probe` returns an explicit unavailable result; this is a
 cross-platform packaging/parser gate, not a substitute for native macOS
 execution.
@@ -200,9 +203,10 @@ load the local IPSW through `VZMacOSRestoreImage`, read
 `VZMacPlatformConfiguration` with hardware model, auxiliary storage and machine
 identifier, attach `VZMacOSBootLoader` plus the main storage/graphics/input
 devices, validate the `VZVirtualMachineConfiguration`, then install with
-`VZMacOSInstaller` before the first start. The current Rust helper has only the
-typed restore argv and validation seam; it does not claim this lifecycle until
-that sequence is implemented and exercised on Apple Silicon. See [Apple's macOS
+`VZMacOSInstaller` before the first start. The repository now contains that
+lifecycle implementation, but it still does not claim native runtime completion
+until it is exercised on Apple Silicon with the required entitlement and a real
+IPSW. See [Apple's macOS
 VM installation guide](https://developer.apple.com/documentation/virtualization/installing-macos-on-a-virtual-machine)
 and [`VZMacOSRestoreImage` in objc2-virtualization](https://docs.rs/objc2-virtualization/latest/objc2_virtualization/struct.VZMacOSRestoreImage.html).
 
