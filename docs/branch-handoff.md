@@ -4,10 +4,11 @@
 
 - Branch: `main`
 - Last merged wave: Android AVD architecture preflight and live MCP lifecycle (`v0.1.17`)
-- Current wave: host-backed ARM AVD execution and native platform gates
+- Current wave: complete Android partition bundles and host-backed ARM execution
 - Base: `main` at `813819d`
 - Delivered in this wave: explicit per-architecture AVD registration preflight,
-  51/51 Tigr tests, and live x86_64 MCP boot/reap with exact process cleanup.
+  persisted read-only vendor partition support, 51/51 Tigr tests, UI production
+  smoke, and live x86_64 MCP boot/reap with exact process cleanup.
 - Remaining host gate: run the provisioned ARMv7/ARM64 AVDs on an ARM host or a
   verified cross-architecture backend before claiming live lifecycles; native
   macOS and Linux KVM remain host-dependent.

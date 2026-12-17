@@ -134,4 +134,5 @@ def clone_vm_profile(source: VmProfile, new_id: str, new_name: str,
                      source.guest, source.network_interface,
                      source.system_image_path, new_data_path, size,
                      source.data_format, source.initrd_path,
-                     source.vendor_ramdisk_path, source.dtb_path)
+                     source.vendor_ramdisk_path, source.dtb_path,
+                     source.vendor_image_path)

@@ -123,6 +123,7 @@ def _describe_text(broker: VmBroker, vm_id: str) -> str:
         ',"data_format":' + _json_string(record.profile.data_format) + \
         ',"initrd_path":' + _json_string(record.profile.initrd_path) + \
         ',"vendor_ramdisk_path":' + _json_string(record.profile.vendor_ramdisk_path) + \
+        ',"vendor_image_path":' + _json_string(record.profile.vendor_image_path) + \
         ',"dtb_path":' + _json_string(record.profile.dtb_path) + ',"forwards":' + forwards + '}'
 
 

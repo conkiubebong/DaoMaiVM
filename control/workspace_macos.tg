@@ -229,7 +229,8 @@ def _decode_profiles(source: str) -> list[VmProfile]:
                                      _default(_value(raw, "disk_format"), "raw")),
                             _value(raw, "initrd_path"),
                             _value(raw, "vendor_ramdisk_path"),
-                            _value(raw, "dtb_path"))
+                            _value(raw, "dtb_path"),
+                            _value(raw, "vendor_image_path"))
         validate_profile(profile)
         profiles.append(profile)
     return profiles
