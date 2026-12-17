@@ -110,6 +110,13 @@ raw private-data create/resize/full clone and a bounded Unix-socket control
 transport. Compile, invalid-path, live VM/QMP and MCP lifecycle smoke tests are
 covered; hardware acceleration remains host-dependent.
 
+When WSL has `xvfb`, `xdotool` and `curl`, exercise the real X11 window and a
+mouse click with:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tests\run_linux_ui_xvfb_smoke.ps1
+```
+
 ## MCP stdio bridge
 
 The Windows companion exposes the typed broker to an MCP client without a host
