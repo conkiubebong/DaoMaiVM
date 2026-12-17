@@ -167,6 +167,12 @@ the typed emulator plan. Set `DAOMAIVM_ANDROID_EMULATOR`, `DAOMAIVM_ADB`,
 powershell -ExecutionPolicy Bypass -File tests\run_android_avd_mcp_smoke.ps1
 ```
 
+AVD selection is architecture-aware: use `DAOMAIVM_ANDROID_AVD_X86`,
+`DAOMAIVM_ANDROID_AVD_X86_64`, `DAOMAIVM_ANDROID_AVD_AARCH64`, or
+`DAOMAIVM_ANDROID_AVD_ARMV7`, with matching per-architecture port variables.
+The default data state is persistent; set `DAOMAIVM_ANDROID_AVD_WIPE_DATA=1`
+only for an explicit clean boot.
+
 The bridge also exposes typed `vm_forward_add` and `vm_forward_remove`
 operations for stopped VMs. Forwards are loopback-only, protocol/port
 validated, checked for host-port collisions across the workspace and persisted

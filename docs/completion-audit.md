@@ -11,7 +11,7 @@ gates.
 | Tests use Tigr/`daomai run` | `run_tests.ps1`, all `tests/test_*.tg` | PASS |
 | Memory/churn regression | `run_memory_audit.ps1` with DaoMai 0.2.31: `single_live=5`, `churn_live=0`, `wide_shape_live=0`, `mmio_fixed_live=0`; compiler `check_mem.ps1`: 54/54 | PASS |
 | ISO/IMG profiles and network/storage actions | full verification: workspace, storage, NAT/LAN/ports, clone/resize; QEMU kernel/initrd boot marker smoke | PASS on Windows/WSL; ISO console-level guest marker remains image/firmware dependent |
-| Android `system.img` import | real Samsung image classification plus AP/boot extraction smoke; live ADB worker; generic API 35 AVD lifecycle smoke | PASS import and live ADB on the connected device; generic API 35 now boots through the managed smoke (`sys.boot_completed=1`, x86_64, Android 15) with wrapper/child cleanup; Samsung boot still needs matching runtime bundles |
+| Android `system.img` import | real Samsung image classification plus AP/boot extraction smoke; live ADB worker; architecture-aware generic AVD lifecycle smoke | PASS import and live ADB on the connected device; x86_64 AVD boots through MCP (`sys.boot_completed=1`, Android 15), persistent data is default and clean wipe is explicit; ARM AVD runtime remains asset-gated |
 | macOS 27 IPSW import | Apple Silicon restore image is stored externally and `.ipsw` profile detection/guard is tested | PASS import/guard; boot still requires the native Apple Silicon guest backend |
 | Windows accelerated lifecycle | WHPX/native process/control smoke | PASS on this host |
 | Cloud Hypervisor specialized backend | Source-built Linux binary plus version/API/kernel probe | PASS source/API; live start requires KVM |

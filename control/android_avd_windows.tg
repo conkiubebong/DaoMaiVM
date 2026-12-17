@@ -10,8 +10,25 @@ def _required(value: str, field: str) -> str:
     return value
 
 
+def android_avd_arch_key(arch: str) -> str:
+    """Map profile spellings to a stable AVD environment suffix."""
+    if arch == "x86" or arch == "x86_32" or arch == "i386": return "X86"
+    if arch == "aarch64" or arch == "arm64" or arch == "arm64-v8": return "AARCH64"
+    if arch == "armv7" or arch == "armv7-a" or arch == "arm64-v7": return "ARMV7"
+    return "X86_64"
+
+
+def android_avd_default_port(arch: str) -> int:
+    """Return deterministic even ports so multiple architecture AVDs coexist."""
+    key = android_avd_arch_key(arch)
+    if key == "X86": return 5562
+    if key == "AARCH64": return 5564
+    if key == "ARMV7": return 5566
+    return 5560
+
+
 def build_android_avd_plan(executable: str, avd_name: str, avd_home: str,
-                           port: int) -> VmLaunchPlan:
+                           port: int, wipe_data: bool = False) -> VmLaunchPlan:
     _required(executable, "emulator executable")
     _required(avd_name, "AVD name")
     validate_port(port)
@@ -19,6 +36,6 @@ def build_android_avd_plan(executable: str, avd_name: str, avd_home: str,
         raise ValueError("AVD home contains a NUL byte")
     args: list[str] = ["-avd", avd_name, "-port", str(port),
                        "-no-window", "-no-audio", "-no-boot-anim",
-                       "-gpu", "swiftshader_indirect", "-no-snapshot",
-                       "-wipe-data"]
+                       "-gpu", "swiftshader_indirect", "-no-snapshot"]
+    if wipe_data: args.append("-wipe-data")
     return VmLaunchPlan(executable, args, "ANDROID_AVD_HOME", avd_home)
