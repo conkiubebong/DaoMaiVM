@@ -2,11 +2,10 @@
 
 ## Active wave
 
-- Branch: `codex/linux-xvfb-smoke-script`
+- Branch: `codex/fix-xvfb-crlf`
 - Project owner: DaoMaiVM Linux native UI regression smoke
-- Base: `origin/main` at `37a56db`
-- Scope: reproducible Xvfb health/snapshot/mouse-click smoke using the required
-  POSIX module overlay.
+- Base: `origin/main` at `d25ab29`
+- Scope: normalize the generated WSL smoke script to LF after Windows checkout.
 - Required gates: clean compiler run of `run_linux_ui_xvfb_smoke.ps1` and final
   main/remote status review.
 
