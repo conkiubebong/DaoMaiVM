@@ -85,8 +85,17 @@ daomai build desktop/android_ap_worker_windows.tg --path . --path modules\tigr_f
 powershell -ExecutionPolicy Bypass -File tests\run_android_ap_worker_smoke.ps1
 ```
 
-The Linux and macOS shells will use the same control model once their
-DaoMaiUI platform backends are available.
+The Linux native shell is available as `desktop/app_linux.tg` when the DaoMaiUI
+source checkout (or a release containing `daomaiui.platform.linux_x11`) is on
+the module path. It starts on the Manager tab, creates VM tabs, and exercises
+the typed lifecycle model without starting a guest process during UI startup:
+
+```powershell
+daomai build desktop/app_linux.tg --path . --path E:\github\tigr_daomaiui --target linux-x64 --release -o work/daomaivm-linux
+```
+
+The Linux and macOS shells use the same control model; macOS still requires a
+native DaoMaiUI platform backend before its graphical shell can be enabled.
 
 Linux already has a headless MCP companion for automation and AI control:
 

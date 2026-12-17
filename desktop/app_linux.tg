@@ -1,0 +1,96 @@
+"""Small native Linux DaoMaiUI shell.
+
+This is the first cross-platform workspace slice: the Manager is the first
+tab, VM profiles become additional tabs, and lifecycle changes go through the
+same typed VmManager used by the Windows shell and MCP bridge.  Backend launch
+is intentionally not hidden behind the UI; the shell reports the resolved
+capability and keeps the profile stopped until a real process adapter is wired.
+"""
+
+from daomaiui.core.context import Ui
+from daomaiui.core.types import UiInput
+from daomaiui.platform.linux_x11 import UiWindow
+from daomaiui.render.raster import UiFramebuffer
+from control.backend import HostCapabilities
+from control.discovery_linux import has_kvm_linux
+from control.manager import VmManager
+from control.profile import PortForward, VmProfile
+
+
+def make_profile(index: int) -> VmProfile:
+    vm_id = "linux-" + str(index)
+    return VmProfile(vm_id, "Linux VM " + str(index), "x86_64", "q35",
+                     1024, 2, "", "", "raw", "", "nat", "", "",
+                     [PortForward("tcp", "127.0.0.1", 22021 + index, 22)])
+
+
+def main() -> None:
+    window = UiWindow()
+    if not window.open("DaoMaiVM", 1100, 720):
+        return
+    ui = Ui()
+    inp = UiInput()
+    framebuffer = UiFramebuffer()
+    manager = VmManager()
+    host = HostCapabilities("linux", "x86_64", False, False, False, False,
+                            has_kvm_linux(), False, False)
+    selected: int = -1
+    next_vm: int = 1
+    notice: str = "Ready"
+    clock_ms: int = 0
+
+    while window.poll(inp, 16):
+        clock_ms += 16
+        inp.time_ms = clock_ms
+        ui.begin_frame(inp)
+        ui.begin_column()
+        ui.label("DaoMaiVM  /  Linux Workspace")
+        ui.label("Manager is the first tab; profiles use private lifecycle state.")
+        ui.begin_row()
+        if ui.button("Manager"):
+            selected = -1
+        index: int = 0
+        while index < len(manager.records):
+            if ui.button(manager.records[index].profile.name):
+                selected = index
+            index += 1
+        ui.end_row()
+
+        if selected < 0:
+            ui.label("VM Manager")
+            ui.label("Host: linux x86_64  /  KVM: " + ("available" if host.has_kvm else "unavailable"))
+            ui.label("NAT is the default; SSH forwarding is prepared per profile.")
+            if ui.button("New Linux VM"):
+                profile = make_profile(next_vm)
+                manager.register(profile, host, "linux", "iso", False, True)
+                selected = len(manager.records) - 1
+                next_vm += 1
+                notice = "Created " + profile.name
+        else:
+            record = manager.records[selected]
+            ui.label(record.profile.name + "  /  " + record.profile.arch)
+            ui.label("State: " + record.session.state)
+            ui.label("Backend: " + record.resolution.backend +
+                     "  acceleration: " + record.resolution.acceleration)
+            ui.label("Network: " + record.profile.network_mode +
+                     "  SSH: 127.0.0.1:" + str(record.profile.forwards[0].host_port))
+            ui.begin_row()
+            if ui.button("Start") and record.session.state == "stopped":
+                manager.start_requested(record.profile.id)
+                manager.process_started(record.profile.id)
+                notice = "Started lifecycle for " + record.profile.name
+            if ui.button("Stop") and record.session.state == "running":
+                manager.process_stopped(record.profile.id)
+                notice = "Stopped " + record.profile.name
+            if ui.button("Back to Manager"):
+                selected = -1
+            ui.end_row()
+        ui.label("Notice: " + notice)
+        ui.end_column()
+        ui.end_frame()
+        window.render_and_present(framebuffer, ui.draw)
+        inp.frame_done()
+    window.close()
+
+
+main()

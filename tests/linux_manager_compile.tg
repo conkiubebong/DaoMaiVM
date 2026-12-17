@@ -1,0 +1,7 @@
+"""Compile-only contract for the Linux native Manager shell."""
+
+from control.profile import canonical_arch
+
+assert canonical_arch("arm64-v8") == "aarch64"
+assert canonical_arch("arm64-v7") == "armv7"
+print("LINUX MANAGER CONTROL CONTRACT PASSED")
