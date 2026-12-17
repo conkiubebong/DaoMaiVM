@@ -1,0 +1,35 @@
+from control.storage import VmStorageSpec, create_data_disk, resize_data_disk
+from tigrfs_windows import exists, file_size, remove_dir, remove_file
+
+
+root = "work\\shared-system-storage"
+system_path = root + "\\system.img"
+data_one = root + "\\vm-one\\data.img"
+data_two = root + "\\vm-two\\data.img"
+try:
+    if exists(system_path): remove_file(system_path)
+    if exists(data_one): remove_file(data_one)
+    if exists(data_two): remove_file(data_two)
+    # The system image is metadata-only here: both profiles reference this
+    # same path, while each data image is created independently.
+    create_data_disk(VmStorageSpec(system_path, data_one, 128))
+    create_data_disk(VmStorageSpec(system_path, data_two, 256))
+    assert file_size(data_one) == 128 * 1024 * 1024
+    assert file_size(data_two) == 256 * 1024 * 1024
+    assert system_path != data_one
+    assert system_path != data_two
+    resize_data_disk(data_one, 192)
+    assert file_size(data_one) == 192 * 1024 * 1024
+    assert file_size(data_two) == 256 * 1024 * 1024
+    remove_file(data_one)
+    assert not exists(data_one)
+    assert exists(data_two)
+    assert file_size(data_two) == 256 * 1024 * 1024
+finally:
+    if exists(data_one): remove_file(data_one)
+    if exists(data_two): remove_file(data_two)
+    if exists(root + "\\vm-one"): remove_dir(root + "\\vm-one")
+    if exists(root + "\\vm-two"): remove_dir(root + "\\vm-two")
+    if exists(system_path): remove_file(system_path)
+    if exists(root): remove_dir(root)
+print("test_shared_system_storage: ok")

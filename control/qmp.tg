@@ -1,0 +1,106 @@
+"""Sans-IO, allowlisted QMP message model.
+
+The transport is deliberately outside this file.  A socket/named-pipe adapter
+feeds complete JSON lines into QmpCodec and writes strings returned by the
+builders.  No caller can inject a raw QMP command through this API.
+"""
+
+from tigr_json_value import SJ_OBJ, SjVal, sj_dumps, sj_find, sj_get, sj_int, sj_parse, sj_set, sj_str, sj_struct
+
+QMP_EVENT = "event"
+QMP_RETURN = "return"
+QMP_ERROR = "error"
+QMP_GREETING = "greeting"
+QMP_INVALID = "invalid"
+
+_SAFE_COMMANDS: list[str] = [
+    "qmp_capabilities", "query-status", "stop", "cont", "system_powerdown",
+    "system_reset", "query-cpus-fast", "query-memory-size-summary",
+]
+
+
+class QmpMessage:
+    kind: str
+    name: str
+    request_id: int
+    text: str
+
+    def __init__(self, kind: str, name: str, request_id: int, text: str) -> None:
+        self.kind = kind
+        self.name = name
+        self.request_id = request_id
+        self.text = text
+
+
+def _required_object(text: str) -> SjVal:
+    result = sj_parse(text)
+    if not result.ok or result.val.kind != SJ_OBJ:
+        raise ValueError("QMP message is not a JSON object")
+    return result.val
+
+
+def _integer_member(obj: SjVal, key: str) -> int:
+    value: SjVal = sj_get(obj, key)
+    if value.kind != 2:
+        return 0
+    return int(value.num)
+
+
+def parse_qmp_message(text: str) -> QmpMessage:
+    """Classify one complete QMP JSON object and retain its original text."""
+    obj: SjVal = _required_object(text)
+    if sj_find(obj, "QMP") >= 0:
+        return QmpMessage(QMP_GREETING, "QMP", 0, text)
+    if sj_find(obj, "event") >= 0:
+        event: SjVal = sj_get(obj, "event")
+        if event.kind != 4:
+            raise ValueError("QMP event name is not a string")
+        return QmpMessage(QMP_EVENT, event.s, 0, text)
+    if sj_find(obj, "return") >= 0:
+        return QmpMessage(QMP_RETURN, "return", _integer_member(obj, "id"), text)
+    if sj_find(obj, "error") >= 0:
+        return QmpMessage(QMP_ERROR, "error", _integer_member(obj, "id"), text)
+    raise ValueError("unknown QMP message")
+
+
+def _is_safe_command(command: str) -> bool:
+    return command in _SAFE_COMMANDS
+
+
+def build_qmp_command(command: str, request_id: int) -> str:
+    """Build an allowlisted command as one newline-terminated JSON line."""
+    if not _is_safe_command(command):
+        raise ValueError("QMP command is not allowlisted")
+    if request_id < 1:
+        raise ValueError("QMP request_id must be positive")
+    obj: SjVal = sj_struct()
+    sj_set(obj, "execute", sj_str(command))
+    sj_set(obj, "id", sj_int(request_id))
+    return sj_dumps(obj) + "\n"
+
+
+class QmpCodec:
+    pending: str
+    max_pending: int
+
+    def __init__(self, max_pending: int = 1048576) -> None:
+        self.pending = ""
+        if max_pending < 1024:
+            raise ValueError("max_pending must be at least 1024")
+        self.max_pending = max_pending
+
+    def feed(self, chunk: str) -> list[QmpMessage]:
+        """Decode complete newline-delimited QMP objects, retaining a partial line."""
+        self.pending += chunk
+        if len(self.pending) > self.max_pending:
+            raise ValueError("QMP line exceeds maximum size")
+        messages: list[QmpMessage] = []
+        while True:
+            end: int = self.pending.find("\n")
+            if end < 0:
+                break
+            line: str = self.pending[:end]
+            self.pending = self.pending[end + 1:]
+            if line != "":
+                messages.append(parse_qmp_message(line))
+        return messages

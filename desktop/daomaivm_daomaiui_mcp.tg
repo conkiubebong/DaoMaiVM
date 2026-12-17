@@ -1,0 +1,203 @@
+"""DaoMaiVM-owned DaoMaiUI MCP companion.
+
+The UI renderer and UiDebugServer remain provided by DaoMaiUI. This tracked
+companion owns the product-specific semantic action allowlist so a clean
+workspace does not depend on an ignored edit inside the installed module.
+"""
+
+import sys
+from tigr_net import dial
+from tigr_json import parse_object
+from daomaiui.debug.mcp.mcp_stdin import prepare_input, read_byte
+from daomaiui.debug.snapshot import dui_debug_json_str
+
+
+_FRAME_LIMIT = 65536
+_REPLY_LIMIT = 4194304
+_TOOLS = '{"tools":[{"name":"ui_snapshot","description":"Read the DaoMaiVM manager UI snapshot.",' + \
+    '"inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},' + \
+    '{"name":"ui_events","description":"Read the bounded current-frame input event batch and secondary-click coordinates.",' + \
+    '"inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},' + \
+    '{"name":"ui_pick","description":"Pick the top-most UI hit rectangle at device-pixel coordinates.",' + \
+    '"inputSchema":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"}},"required":["x","y"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},' + \
+    '{"name":"ui_action","description":"Queue an allowlisted semantic manager action: select/start/stop/pause/resume/reset, SSH/ADB console request, console/logs, close, network mode, data, clone, port forwards, and nearby Android AP extraction.",' + \
+    '"inputSchema":{"type":"object","properties":{"action":{"type":"string"}},"required":["action"],"additionalProperties":false},"annotations":{"readOnlyHint":false}}]}'
+
+
+def _read_http(conn, limit: int) -> str:
+    data: list[u8] = []
+    buf: list[u8] = []
+    index = 0
+    while index < 1024:
+        buf.append(u8(0))
+        index += 1
+    while len(data) < limit:
+        got = conn.read(buf, 0, 1024)
+        if got <= 0: break
+        index = 0
+        while index < got:
+            data.append(buf[index])
+            index += 1
+    conn.close()
+    data.append(u8(0))
+    reply = data.decode_utf8()
+    split = reply.find("\r\n\r\n", 0)
+    if split < 0: raise OSError("incomplete UI inspector reply")
+    return reply
+
+
+def _fetch(port: str, token: str) -> str:
+    conn = dial("127.0.0.1:" + port, 2000)
+    if conn.err != 0: raise OSError("UI inspector is unavailable")
+    conn.set_deadline(5000)
+    conn.write_text("GET /snapshot HTTP/1.1\r\nHost: 127.0.0.1:" + port +
+                    "\r\nAuthorization: Bearer " + token + "\r\n\r\n")
+    reply = _read_http(conn, _REPLY_LIMIT)
+    split = reply.find("\r\n\r\n", 0)
+    if not reply.startswith("HTTP/1.1 200"): raise OSError("UI snapshot was refused")
+    return reply[split + 4:len(reply)]
+
+
+def _pick(port: str, token: str, x: int, y: int) -> str:
+    conn = dial("127.0.0.1:" + port, 2000)
+    if conn.err != 0: raise OSError("UI inspector is unavailable")
+    conn.set_deadline(5000)
+    conn.write_text("GET /pick?x=" + str(x) + "&y=" + str(y) + " HTTP/1.1\r\nHost: 127.0.0.1:" + port +
+                    "\r\nAuthorization: Bearer " + token + "\r\n\r\n")
+    reply = _read_http(conn, 65536)
+    split = reply.find("\r\n\r\n", 0)
+    if not reply.startswith("HTTP/1.1 200"): raise OSError("UI pick was refused")
+    return reply[split + 4:len(reply)]
+
+
+def _events(port: str, token: str) -> str:
+    conn = dial("127.0.0.1:" + port, 2000)
+    if conn.err != 0: raise OSError("UI inspector is unavailable")
+    conn.set_deadline(5000)
+    conn.write_text("GET /events HTTP/1.1\r\nHost: 127.0.0.1:" + port +
+                    "\r\nAuthorization: Bearer " + token + "\r\n\r\n")
+    reply = _read_http(conn, 65536)
+    split = reply.find("\r\n\r\n", 0)
+    if not reply.startswith("HTTP/1.1 200"): raise OSError("UI events were refused")
+    return reply[split + 4:len(reply)]
+
+
+def _action(port: str, token: str, action: str) -> str:
+    conn = dial("127.0.0.1:" + port, 2000)
+    if conn.err != 0: raise OSError("UI inspector is unavailable")
+    conn.set_deadline(5000)
+    head = "POST /action HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\n"
+    head += "Authorization: Bearer " + token + "\r\nContent-Length: " + str(len(action))
+    head += "\r\nContent-Type: text/plain\r\n\r\n"
+    conn.write_text(head + action)
+    data: list[u8] = []
+    buf: list[u8] = []
+    index = 0
+    while index < 1024:
+        buf.append(u8(0))
+        index += 1
+    while len(data) < 8192:
+        got = conn.read(buf, 0, 1024)
+        if got <= 0: break
+        index = 0
+        while index < got:
+            data.append(buf[index])
+            index += 1
+    conn.close()
+    data.append(u8(0))
+    reply = data.decode_utf8()
+    if not reply.startswith("HTTP/1.1 202"): raise OSError("UI action was refused")
+    split = reply.find("\r\n\r\n", 0)
+    return reply[split + 4:len(reply)]
+
+
+def _allowed(action: str) -> bool:
+    if action == "manager" or action == "new_vm" or action == "extract_nearby_android_ap": return True
+    prefixes: list[str] = ["select_vm:", "start_vm:", "stop_vm:",
+                           "pause_vm:", "resume_vm:", "reset_vm:",
+                           "ssh_console_vm:", "adb_console_vm:",
+                           "console_vm:", "logs_vm:", "close_vm:",
+                           "data_create_vm:", "network_vm:", "extract_nearby_android_ap",
+                           "resize_data_vm:", "clone_vm:",
+                           "forward_add_vm:", "forward_remove_vm:"]
+    for prefix in prefixes:
+        if action.find(prefix) == 0 and len(action) > len(prefix) and len(action) <= 192:
+            return True
+    return False
+
+
+def _result(ident: str, body: str) -> str:
+    return '{"jsonrpc":"2.0","id":' + ident + ',"result":' + body + "}"
+
+
+def _error(ident: str, code: int, message: str) -> str:
+    return ('{"jsonrpc":"2.0","id":' + ident + ',"error":{"code":' +
+            str(code) + ',"message":' + dui_debug_json_str(message) + "}}")
+
+
+def _text_result(ident: str, text: str, error: bool = False) -> str:
+    body = '{"content":[{"type":"text","text":' + dui_debug_json_str(text) + "}]"
+    if error: body += ',"isError":true'
+    return _result(ident, body + "}")
+
+
+def _handle(line: str, port: str, token: str) -> str:
+    request = parse_object(line)
+    if request.error_code != 0: return _error("null", -32700, "parse error")
+    if not request.has("id"): return ""
+    ident = request.raw("id", "null")
+    method = request.text("method", "")
+    if method == "initialize":
+        return _result(ident, '{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"daomaivm-ui","version":"1"}}')
+    if method == "ping": return _result(ident, "{}")
+    if method == "tools/list": return _result(ident, _TOOLS)
+    if method != "tools/call": return _error(ident, -32601, "method not found")
+    params = parse_object(request.raw("params", "{}"))
+    if params.error_code != 0: return _error(ident, -32602, "invalid params")
+    name = params.text("name", "")
+    if name == "ui_snapshot":
+        try: return _text_result(ident, _fetch(port, token))
+        except OSError as error: return _text_result(ident, str(error), True)
+    if name == "ui_events":
+        try: return _text_result(ident, _events(port, token))
+        except OSError as error: return _text_result(ident, str(error), True)
+    if name == "ui_pick":
+        arguments = parse_object(params.raw("arguments", "{}"))
+        if arguments.error_code != 0:
+            return _text_result(ident, "invalid pick arguments", True)
+        try: return _text_result(ident, _pick(port, token, arguments.integer("x", 0), arguments.integer("y", 0)))
+        except OSError as error: return _text_result(ident, str(error), True)
+    if name != "ui_action": return _error(ident, -32602, "unknown tool")
+    arguments = parse_object(params.raw("arguments", "{}"))
+    action = arguments.text("action", "")
+    if arguments.error_code != 0 or not _allowed(action):
+        return _text_result(ident, "UI action is not allowlisted", True)
+    try: return _text_result(ident, _action(port, token, action))
+    except OSError as error: return _text_result(ident, str(error), True)
+
+
+def _serve() -> None:
+    port = sys.argv[1] if len(sys.argv) > 1 else "8765"
+    token = sys.argv[2] if len(sys.argv) > 2 else ""
+    prepare_input()
+    frame: list[u8] = []
+    overflow = False
+    while True:
+        byte = read_byte()
+        if byte < 0: return
+        if byte == 10:
+            if overflow:
+                reply = _error("null", -32700, "frame too long")
+            else:
+                frame.append(u8(0))
+                reply = _handle(frame.decode_utf8().strip(), port, token)
+            if reply != "": print(reply)
+            frame = []
+            overflow = False
+        elif len(frame) < _FRAME_LIMIT:
+            frame.append(u8(byte))
+        else:
+            overflow = True
+
+
+_serve()

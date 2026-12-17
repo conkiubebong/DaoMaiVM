@@ -1,0 +1,172 @@
+"""Windows MCP additions that execute validated SSH/ADB guest clients."""
+
+from tigr_json import parse_object
+from control.broker import VmBroker
+from control.guest_exec_windows import run_guest_console
+from control.mcp_protocol import _content, _error, _json_string, _result, handle_mcp_line
+from control.mcp_windows_runtime import WindowsMcpRuntime
+from control.discovery_windows import find_program
+from proc_command import ProcCommand
+from proc_windows import proc_run
+from tigrfs_windows import exists
+from control.cloud_hypervisor_api import build_cloud_hypervisor_request
+from control.cloud_hypervisor_http import CloudHypervisorTransport
+from tigr_net import interfaces
+
+
+def _exec_tool(line: str, broker: VmBroker, runtime: WindowsMcpRuntime) -> str:
+    request = parse_object(line.strip())
+    if request.error_code != 0 or not request.has("id") or request.text("method", "") != "tools/call":
+        return ""
+    params = parse_object(request.raw("params", "{}"))
+    if params.error_code != 0:
+        return ""
+    name: str = params.text("name", "")
+    if name == "vm_native_api":
+        ident: str = request.raw("id", "null")
+        arguments = parse_object(params.raw("arguments", "{}"))
+        if arguments.error_code != 0:
+            return _result(ident, _content("invalid native API arguments", True))
+        try:
+            vm_id = arguments.text("vm_id", "")
+            record = broker.manager.get(vm_id)
+            if record.resolution.backend != "native-microvm-alt":
+                return _result(ident, _content("native API is available only for the selected accelerated backend", True))
+            request_plan = build_cloud_hypervisor_request(
+                arguments.text("action", ""), arguments.text("body", ""))
+            transport = CloudHypervisorTransport(record.profile.qmp_path)
+            try:
+                response = transport.request(request_plan)
+            finally:
+                transport.close()
+            result_body: str = '{"status":' + str(response.status) + ',"body":' + _json_string(response.body) + '}'
+            return _result(ident, _content(result_body, response.status >= 400))
+        except ValueError as error:
+            return _result(ident, _content(str(error), True))
+    if name == "vm_network_interfaces":
+        ident: str = request.raw("id", "null")
+        rows: list[str] = []
+        for item in interfaces():
+            rows.append('{"name":' + _json_string(item.name) +
+                        ',"index":' + str(item.index) +
+                        ',"up":' + ("true" if item.is_up() else "false") +
+                        ',"running":' + ("true" if item.is_running() else "false") +
+                        ',"loopback":' + ("true" if item.is_loopback() else "false") + '}')
+        return _result(ident, _content("[" + ",".join(rows) + "]"))
+    if name != "vm_ssh_exec" and name != "vm_adb_exec" and name != "adb_device_exec":
+        if name == "vm_start" or name == "vm_stop":
+            ident: str = request.raw("id", "null")
+            arguments = parse_object(params.raw("arguments", "{}"))
+            if arguments.error_code != 0:
+                return _result(ident, _content("invalid lifecycle arguments", True))
+            requested_vm_id: str = arguments.text("vm_id", "")
+            detail: str = runtime.start_for(requested_vm_id) if name == "vm_start" else runtime.stop_for(requested_vm_id)
+            return _result(ident, _content(detail, detail.startswith("error:")))
+        if name == "vm_data_create":
+            ident = request.raw("id", "null")
+            arguments = parse_object(params.raw("arguments", "{}"))
+            if arguments.error_code != 0:
+                return _result(ident, _content("invalid data arguments", True))
+            detail = runtime.create_data_for(arguments.text("vm_id", ""))
+            return _result(ident, _content(detail, detail.startswith("error:")))
+        if name == "vm_data_resize":
+            ident = request.raw("id", "null")
+            arguments = parse_object(params.raw("arguments", "{}"))
+            if arguments.error_code != 0:
+                return _result(ident, _content("invalid resize arguments", True))
+            detail = runtime.resize_data_for(arguments.text("vm_id", ""),
+                                             arguments.integer("data_size_mb", 0))
+            return _result(ident, _content(detail, detail.startswith("error:")))
+        if name == "vm_clone":
+            ident = request.raw("id", "null")
+            arguments = parse_object(params.raw("arguments", "{}"))
+            if arguments.error_code != 0:
+                return _result(ident, _content("invalid clone arguments", True))
+            detail = runtime.clone_vm(arguments.text("source_vm_id", runtime.vm_id),
+                                      arguments.text("new_id", ""),
+                                      arguments.text("new_name", ""),
+                                      arguments.text("data_path", ""),
+                                      arguments.integer("data_size_mb", 0),
+                                      arguments.text("mode", "full"))
+            return _result(ident, _content(detail, detail.startswith("error:")))
+        if name == "vm_network_set":
+            ident = request.raw("id", "null")
+            arguments = parse_object(params.raw("arguments", "{}"))
+            if arguments.error_code != 0:
+                return _result(ident, _content("invalid network arguments", True))
+            detail = runtime.set_network_for(arguments.text("vm_id", ""),
+                                             arguments.text("mode", ""),
+                                             arguments.text("interface", ""))
+            return _result(ident, _content(detail, detail.startswith("error:")))
+        if name == "vm_forward_add":
+            ident = request.raw("id", "null")
+            arguments = parse_object(params.raw("arguments", "{}"))
+            if arguments.error_code != 0:
+                return _result(ident, _content("invalid forward arguments", True))
+            detail = runtime.add_forward_for(arguments.text("vm_id", ""),
+                                             arguments.text("protocol", "tcp"),
+                                             arguments.text("host_address", "127.0.0.1"),
+                                             arguments.integer("host_port", 0),
+                                             arguments.integer("guest_port", 0))
+            return _result(ident, _content(detail, detail.startswith("error:")))
+        if name == "vm_forward_remove":
+            ident = request.raw("id", "null")
+            arguments = parse_object(params.raw("arguments", "{}"))
+            if arguments.error_code != 0:
+                return _result(ident, _content("invalid forward arguments", True))
+            detail = runtime.remove_forward_for(arguments.text("vm_id", ""),
+                                                arguments.integer("index", -1))
+            return _result(ident, _content(detail, detail.startswith("error:")))
+        return ""
+    arguments = parse_object(params.raw("arguments", "{}"))
+    if arguments.error_code != 0:
+        return ""
+    ident: str = request.raw("id", "null")
+    try:
+        vm_id: str = arguments.text("vm_id", "")
+        command: str = arguments.text("command", "")
+        if name == "vm_adb_exec" or name == "adb_device_exec":
+            if name == "vm_adb_exec":
+                record = broker.manager.get(vm_id)
+                if record.profile.guest != "android":
+                    return _result(ident, _content("ADB is available only for Android VMs", True))
+                if record.session.state != "running":
+                    return _result(ident, _content("Android VM must be running for ADB", True))
+            worker: str = "work\\daomaivm-android-adb-worker.exe"
+            if not exists(worker):
+                worker = find_program("daomaivm-android-adb-worker")
+            if worker == "":
+                return _result(ident, _content("direct Android ADB worker is unavailable", True))
+            worker_command = ProcCommand(worker)
+            worker_command.add_args([arguments.text("serial", ""), command])
+            worker_command.limit_output(65536)
+            worker_command.timeout(10000)
+            adb_result = proc_run(worker_command)
+            adb_text: str = adb_result.out_text()
+            if adb_result.err_text() != "": adb_text += "\n" + adb_result.err_text()
+            if not adb_result.started: adb_text = adb_result.error
+            if adb_result.timed_out: adb_text = "ADB shell timed out"
+            return _result(ident, _content(adb_text, not adb_result.success()))
+        if name == "vm_ssh_exec":
+            plan = broker.ssh_plan(vm_id, arguments.text("user", ""), command)
+        else:
+            plan = broker.adb_plan(vm_id, arguments.text("serial", ""), command)
+        result = run_guest_console(plan)
+        text: str = result.out_text()
+        if result.err_text() != "":
+            text += "\n" + result.err_text()
+        if not result.started:
+            text = result.error
+        if result.timed_out:
+            text = "guest console timed out"
+        return _result(ident, _content(text, not result.success()))
+    except ValueError as error:
+        return _result(ident, _content(str(error), True))
+
+
+def handle_windows_mcp_line(line: str, broker: VmBroker, runtime: WindowsMcpRuntime) -> str:
+    """Handle guest execution tools, delegating all other tools to the core."""
+    response = _exec_tool(line, broker, runtime)
+    if response != "":
+        return response
+    return handle_mcp_line(line, broker)

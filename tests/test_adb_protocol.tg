@@ -1,0 +1,27 @@
+"""Verify the installed Tigr ADB codec boundary used by Android control."""
+
+from adb import adb_hex_to_str, construct_exit_packet_hex, construct_stdout_packet_hex
+from adb import host_request_frame, is_okay_status, hex4_len_of, payload_text_of, adb_version_of
+from adb import packet_exit_code_at, packet_payload_hex_at, packet_tag_at, packet_total_len_at
+from adb import stream_is_well_formed, str_to_hex, SHELL_ID_EXIT, SHELL_ID_STDOUT
+
+
+def main() -> None:
+    request = host_request_frame("host:version")
+    assert request == "000chost:version"
+    reply = "OKAY00040029"
+    assert is_okay_status(reply[0:4])
+    assert hex4_len_of(reply[4:]) == 4
+    assert adb_version_of(payload_text_of(reply[4:])) == 41
+
+    stream = construct_stdout_packet_hex(str_to_hex("hi")) + construct_exit_packet_hex(0)
+    assert stream_is_well_formed(stream)
+    assert packet_tag_at(stream, 0) == SHELL_ID_STDOUT
+    assert adb_hex_to_str(packet_payload_hex_at(stream, 0)) == "hi"
+    exit_pos = packet_total_len_at(stream, 0)
+    assert packet_tag_at(stream, exit_pos) == SHELL_ID_EXIT
+    assert packet_exit_code_at(stream, exit_pos) == 0
+    print("test_adb_protocol: ok")
+
+
+main()

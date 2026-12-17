@@ -1,0 +1,30 @@
+from control.profile import VmProfile, build_vm_launch_plan
+from control.process_windows import WindowsProcessSession
+from control.qmp import QMP_RETURN
+from control.qmp_transport import QmpTransport
+
+
+def main() -> None:
+    profile = VmProfile("whpx-integration", "WHPX integration", "x86_64", "q35",
+                        128, 1, "", "", "raw", "", "none",
+                        "work/whpx-integration.qmp", "", [])
+    plan = build_vm_launch_plan(profile,
+                                "C:/Program Files/qemu/qemu-system-x86_64.exe",
+                                "whpx")
+    assert plan.args[plan.args.index("-accel") + 1] == "whpx"
+    session = WindowsProcessSession(profile.id)
+    event = session.start_plan(plan, 262144)
+    assert event.kind == "running"
+    transport = QmpTransport(profile.qmp_path, 3000)
+    try:
+        messages = transport.request("query-status", 111, 3000)
+        assert len(messages) > 0
+        assert messages[len(messages) - 1].kind == QMP_RETURN
+    finally:
+        transport.close()
+        session.stop()
+    assert not session.started
+    print("qemu_whpx_integration: ok")
+
+
+main()

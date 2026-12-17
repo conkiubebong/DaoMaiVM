@@ -1,0 +1,43 @@
+"""Background worker for importing Android boot artifacts from an AP tar."""
+
+import sys
+from control.android_ap_tar_windows import extract_ap_boot_member
+from control.boot_images_windows import decompress_firmware_lz4, extract_android_boot, extract_vendor_boot_v3
+from tigrfs_windows import exists, remove_file
+
+
+def cleanup(paths: list[str]) -> None:
+    for path in paths:
+        if exists(path):
+            remove_file(path)
+
+
+if len(sys.argv) != 7:
+    print("usage: android_ap_worker <archive> <kernel> <initrd> <vendor_ramdisk> <dtb> <temp_root>")
+    sys.exit(2)
+
+archive = sys.argv[1]
+kernel = sys.argv[2]
+initrd = sys.argv[3]
+vendor_ramdisk = sys.argv[4]
+dtb = sys.argv[5]
+temp_root = sys.argv[6]
+boot_lz4 = temp_root + "-boot.img.lz4"
+vendor_lz4 = temp_root + "-vendor_boot.img.lz4"
+boot_img = temp_root + "-boot.img"
+vendor_img = temp_root + "-vendor_boot.img"
+temporary = [boot_lz4, vendor_lz4, boot_img, vendor_img]
+try:
+    extract_ap_boot_member(archive, "boot.img.lz4", boot_lz4)
+    extract_ap_boot_member(archive, "vendor_boot.img.lz4", vendor_lz4)
+    decompress_firmware_lz4(boot_lz4, boot_img)
+    decompress_firmware_lz4(vendor_lz4, vendor_img)
+    extract_android_boot(boot_img, kernel, initrd)
+    extract_vendor_boot_v3(vendor_img, vendor_ramdisk, dtb)
+    cleanup(temporary)
+    print("android AP boot artifacts extracted")
+    sys.exit(0)
+except Exception as error:
+    cleanup(temporary + [kernel, initrd, vendor_ramdisk, dtb])
+    print("android AP extraction failed: " + str(error))
+    sys.exit(1)

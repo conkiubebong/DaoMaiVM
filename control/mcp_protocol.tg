@@ -1,0 +1,197 @@
+"""Bounded JSON-RPC/MCP protocol adapter for VmBroker.
+
+This module is transport-free so the same handler can serve stdio, a local
+socket, or a UI debug bridge.  It deliberately exposes typed tools only:
+listing/description and a small allowlisted QMP action.  It never accepts a
+host command, a shell string, or raw QMP monitor text.
+"""
+
+from tigr_json import parse_object
+from control.broker import VmBroker
+
+
+MCP_FRAME_LIMIT: int = 65536
+_MCP_QMP_COMMANDS: list[str] = ["query-status", "stop", "cont", "system_powerdown", "system_reset", "query-cpus-fast", "query-memory-size-summary"]
+
+
+def _json_string(value: str) -> str:
+    out: list[str] = ['"']
+    for char in value:
+        code: int = ord(char)
+        if char == '"':
+            out.append('\\"')
+        elif char == '\\':
+            out.append('\\\\')
+        elif char == '\n':
+            out.append('\\n')
+        elif char == '\r':
+            out.append('\\r')
+        elif char == '\t':
+            out.append('\\t')
+        elif code < 32:
+            out.append('\\u00' + "0123456789abcdef"[(code >> 4) & 15] + "0123456789abcdef"[code & 15])
+        else:
+            out.append(char)
+    out.append('"')
+    return "".join(out)
+
+
+def _result(ident: str, body: str) -> str:
+    return '{"jsonrpc":"2.0","id":' + ident + ',"result":' + body + '}'
+
+
+def _error(ident: str, code: int, message: str) -> str:
+    return '{"jsonrpc":"2.0","id":' + ident + ',"error":{"code":' + str(code) + ',"message":' + _json_string(message) + '}}'
+
+
+def _content(text: str, is_error: bool = False) -> str:
+    body: str = '{"content":[{"type":"text","text":' + _json_string(text) + '}]'
+    if is_error:
+        body += ',"isError":true'
+    return body + '}'
+
+
+def _tool_list() -> str:
+    return '{"tools":[' + \
+        '{"name":"vm_list","description":"List registered DaoMaiVM identifiers.",' + \
+        '"inputSchema":{"type":"object","properties":{},"additionalProperties":false}},' + \
+        '{"name":"vm_describe","description":"Read one VM state and backend description.",' + \
+        '"inputSchema":{"type":"object","properties":{"vm_id":{"type":"string"}},"required":["vm_id"],"additionalProperties":false}},' + \
+        '{"name":"vm_start","description":"Start the selected stopped VM through its typed launch plan.",' + \
+        '"inputSchema":{"type":"object","properties":{"vm_id":{"type":"string"}},"required":["vm_id"],"additionalProperties":false}},' + \
+        '{"name":"vm_stop","description":"Stop the selected VM and reap its process.",' + \
+        '"inputSchema":{"type":"object","properties":{"vm_id":{"type":"string"}},"required":["vm_id"],"additionalProperties":false}},' + \
+        '{"name":"vm_pause","description":"Pause a running VM through its local control endpoint.",' + \
+        '"inputSchema":{"type":"object","properties":{"vm_id":{"type":"string"}},"required":["vm_id"],"additionalProperties":false}},' + \
+        '{"name":"vm_resume","description":"Resume a paused VM through its local control endpoint.",' + \
+        '"inputSchema":{"type":"object","properties":{"vm_id":{"type":"string"}},"required":["vm_id"],"additionalProperties":false}},' + \
+        '{"name":"vm_reset","description":"Reset a VM through its local control endpoint.",' + \
+        '"inputSchema":{"type":"object","properties":{"vm_id":{"type":"string"}},"required":["vm_id"],"additionalProperties":false}},' + \
+        '{"name":"vm_qmp","description":"Run one allowlisted local QMP action.",' + \
+        '"inputSchema":{"type":"object","properties":{"vm_id":{"type":"string"},"command":{"type":"string"}},"required":["vm_id","command"],"additionalProperties":false}},' + \
+        '{"name":"vm_native_api","description":"Run one allowlisted local native-backend API action.",' + \
+        '"inputSchema":{"type":"object","properties":{"vm_id":{"type":"string"},"action":{"type":"string"},"body":{"type":"string"}},"required":["vm_id","action"],"additionalProperties":false}},' + \
+        '{"name":"vm_ssh_plan","description":"Create a validated SSH argv for the VM localhost forward.",' + \
+        '"inputSchema":{"type":"object","properties":{"vm_id":{"type":"string"},"user":{"type":"string"},"command":{"type":"string"}},"required":["vm_id","user","command"],"additionalProperties":false}},' + \
+        '{"name":"vm_adb_plan","description":"Create a validated ADB shell argv for an Android VM.",' + \
+        '"inputSchema":{"type":"object","properties":{"vm_id":{"type":"string"},"serial":{"type":"string"},"command":{"type":"string"}},"required":["vm_id","serial","command"],"additionalProperties":false}},' + \
+        '{"name":"vm_network_interfaces","description":"List host LAN interface names available to the selected platform.",' + \
+        '"inputSchema":{"type":"object","properties":{},"additionalProperties":false}},' + \
+        '{"name":"vm_ssh_exec","description":"Execute one bounded command through the guest SSH client.",' + \
+        '"inputSchema":{"type":"object","properties":{"vm_id":{"type":"string"},"user":{"type":"string"},"command":{"type":"string"}},"required":["vm_id","user","command"],"additionalProperties":false}},' + \
+        '{"name":"vm_adb_exec","description":"Execute one bounded command through the guest ADB client.",' + \
+        '"inputSchema":{"type":"object","properties":{"vm_id":{"type":"string"},"serial":{"type":"string"},"command":{"type":"string"}},"required":["vm_id","serial","command"],"additionalProperties":false}},' + \
+        '{"name":"adb_device_exec","description":"Execute one bounded shell command through a specified online ADB device using the direct worker.",' + \
+        '"inputSchema":{"type":"object","properties":{"serial":{"type":"string"},"command":{"type":"string"}},"required":["serial","command"],"additionalProperties":false}},' + \
+        '{"name":"vm_storage_plan","description":"Describe the shared-system/private-data storage plan without mutating files.",' + \
+        '"inputSchema":{"type":"object","properties":{"vm_id":{"type":"string"},"data_size_mb":{"type":"integer","minimum":128}},"required":["vm_id"],"additionalProperties":false}},' + \
+        '{"name":"vm_data_create","description":"Create the configured private data disk for a stopped VM.",' + \
+        '"inputSchema":{"type":"object","properties":{"vm_id":{"type":"string"}},"required":["vm_id"],"additionalProperties":false}},' + \
+        '{"name":"vm_data_resize","description":"Resize an existing raw private data disk for a stopped VM.",' + \
+        '"inputSchema":{"type":"object","properties":{"vm_id":{"type":"string"},"data_size_mb":{"type":"integer","minimum":128}},"required":["vm_id","data_size_mb"],"additionalProperties":false}},' + \
+        '{"name":"vm_clone","description":"Clone a stopped VM into a new private data disk and workspace profile.",' + \
+        '"inputSchema":{"type":"object","properties":{"source_vm_id":{"type":"string"},"new_id":{"type":"string"},"new_name":{"type":"string"},"data_path":{"type":"string"},"data_size_mb":{"type":"integer","minimum":128},"mode":{"type":"string","enum":["full","cow"]}},"required":["source_vm_id","new_id","new_name","data_path"],"additionalProperties":false}},' + \
+        '{"name":"vm_network_set","description":"Set NAT, LAN or none for a stopped VM using a validated interface name.",' + \
+        '"inputSchema":{"type":"object","properties":{"vm_id":{"type":"string"},"mode":{"type":"string","enum":["nat","lan","none"]},"interface":{"type":"string"}},"required":["vm_id","mode"],"additionalProperties":false}},' + \
+        '{"name":"vm_forward_add","description":"Add a validated loopback TCP/UDP forward to a stopped VM.",' + \
+        '"inputSchema":{"type":"object","properties":{"vm_id":{"type":"string"},"protocol":{"type":"string","enum":["tcp","udp"]},"host_address":{"type":"string"},"host_port":{"type":"integer"},"guest_port":{"type":"integer"}},"required":["vm_id","protocol","host_port","guest_port"],"additionalProperties":false}},' + \
+        '{"name":"vm_forward_remove","description":"Remove one port forward by index from a stopped VM.",' + \
+        '"inputSchema":{"type":"object","properties":{"vm_id":{"type":"string"},"index":{"type":"integer","minimum":0}},"required":["vm_id","index"],"additionalProperties":false}}]}'
+
+
+def _ids_text(broker: VmBroker) -> str:
+    return "[" + ",".join([_json_string(vm_id) for vm_id in broker.list_vm_ids()]) + "]"
+
+
+def _describe_text(broker: VmBroker, vm_id: str) -> str:
+    record = broker.describe(vm_id)
+    forwards: str = "["
+    for index, forward in enumerate(record.profile.forwards):
+        if index > 0: forwards += ","
+        forwards += '{"protocol":' + _json_string(forward.protocol) + \
+                    ',"host_address":' + _json_string(forward.host_address) + \
+                    ',"host_port":' + str(forward.host_port) + \
+                    ',"guest_port":' + str(forward.guest_port) + '}'
+    forwards += "]"
+    return '{"id":' + _json_string(record.profile.id) + ',"name":' + _json_string(record.profile.name) + \
+        ',"guest":' + _json_string(record.profile.guest) + ',"arch":' + _json_string(record.profile.arch) + ',"state":' + _json_string(record.session.state) + \
+        ',"backend":' + _json_string(record.resolution.backend) + ',"acceleration":' + _json_string(record.resolution.acceleration) + \
+        ',"network_mode":' + _json_string(record.profile.network_mode) + ',"network_interface":' + _json_string(record.profile.network_interface) + \
+        ',"system_image_path":' + _json_string(record.profile.system_image_path) + \
+        ',"data_path":' + _json_string(record.profile.data_path) + \
+        ',"data_size_mb":' + str(record.profile.data_size_mb) + \
+        ',"data_format":' + _json_string(record.profile.data_format) + \
+        ',"initrd_path":' + _json_string(record.profile.initrd_path) + \
+        ',"vendor_ramdisk_path":' + _json_string(record.profile.vendor_ramdisk_path) + \
+        ',"dtb_path":' + _json_string(record.profile.dtb_path) + ',"forwards":' + forwards + '}'
+
+
+def _plan_text(kind: str, executable: str, args: list[str]) -> str:
+    return '{"kind":' + _json_string(kind) + ',"executable":' + _json_string(executable) + ',"args":[' + \
+        ",".join([_json_string(arg) for arg in args]) + ']}'
+
+
+def handle_mcp_line(line: str, broker: VmBroker) -> str:
+    """Handle one newline-delimited MCP JSON-RPC request.
+
+    Empty result means a notification, matching MCP's rule that notifications
+    do not receive a response.  Malformed or oversized input returns a bounded
+    JSON-RPC error and never raises into the transport loop.
+    """
+    if len(line) > MCP_FRAME_LIMIT:
+        return _error("null", -32700, "frame too long")
+    request = parse_object(line.strip())
+    if request.error_code != 0:
+        return _error("null", -32700, "parse error")
+    if not request.has("id"):
+        return ""
+    ident: str = request.raw("id", "null")
+    method: str = request.text("method", "")
+    if method == "initialize":
+        return _result(ident, '{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"daomaivm","version":"0.1"}}')
+    if method == "ping":
+        return _result(ident, '{}')
+    if method == "tools/list":
+        return _result(ident, _tool_list())
+    if method != "tools/call":
+        return _error(ident, -32601, "method not found")
+    params = parse_object(request.raw("params", "{}"))
+    if params.error_code != 0:
+        return _error(ident, -32602, "invalid params")
+    name: str = params.text("name", "")
+    arguments = parse_object(params.raw("arguments", "{}"))
+    if arguments.error_code != 0:
+        return _error(ident, -32602, "invalid arguments")
+    try:
+        if name == "vm_list":
+            return _result(ident, _content(_ids_text(broker)))
+        if name == "vm_describe":
+            return _result(ident, _content(_describe_text(broker, arguments.text("vm_id", ""))))
+        if name == "vm_pause" or name == "vm_resume" or name == "vm_reset":
+            vm_id: str = arguments.text("vm_id", "")
+            command: str = "stop" if name == "vm_pause" else ("cont" if name == "vm_resume" else "system_reset")
+            result = broker.qmp_action(vm_id, command, 1)
+            return _result(ident, _content(result.detail, not result.ok))
+        if name == "vm_qmp":
+            vm_id: str = arguments.text("vm_id", "")
+            command: str = arguments.text("command", "")
+            if command not in _MCP_QMP_COMMANDS:
+                return _result(ident, _content("QMP command is not allowlisted", True))
+            result = broker.qmp_action(vm_id, command, 1)
+            return _result(ident, _content(result.detail, not result.ok))
+        if name == "vm_ssh_plan":
+            plan = broker.ssh_plan(arguments.text("vm_id", ""), arguments.text("user", ""), arguments.text("command", ""))
+            return _result(ident, _content(_plan_text(plan.kind, plan.executable, plan.args)))
+        if name == "vm_adb_plan":
+            plan = broker.adb_plan(arguments.text("vm_id", ""), arguments.text("serial", ""), arguments.text("command", ""))
+            return _result(ident, _content(_plan_text(plan.kind, plan.executable, plan.args)))
+        if name == "vm_storage_plan":
+            storage_plan = broker.storage_plan(arguments.text("vm_id", ""), arguments.integer("data_size_mb", 0))
+            body = '{"system_image_path":' + _json_string(storage_plan.system_image_path) + \
+                   ',"data_path":' + _json_string(storage_plan.data_path) + \
+                   ',"data_size_mb":' + str(storage_plan.data_size_mb) + \
+                   ',"data_format":' + _json_string(storage_plan.data_format) + '}'
+            return _result(ident, _content(body))
+    except ValueError as error:
+        return _result(ident, _content(str(error), True))
+    return _error(ident, -32602, "unknown tool")

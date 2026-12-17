@@ -1,0 +1,49 @@
+from control.mcp_linux_protocol import handle_linux_mcp_line
+from control.mcp_linux_runtime import LinuxMcpRuntime
+from control.backend import HostCapabilities
+from control.manager import VmManager
+from control.profile import PortForward, VmProfile
+from tigrfs_linux import exists, file_size, remove_file
+
+system_path = "/tmp/daomaivm-linux-mcp-system.img"
+data_path = "/tmp/daomaivm-linux-mcp-data.img"
+clone_path = "/tmp/daomaivm-linux-mcp-clone.img"
+if exists(data_path): remove_file(data_path)
+if exists(clone_path): remove_file(clone_path)
+profile = VmProfile("linux-mcp", "Linux MCP", "x86_64", "q35", 256, 1,
+                    "", "", "raw", "", "nat", "work/linux-mcp.qmp", "",
+                    [PortForward("tcp", "127.0.0.1", 22022, 22)], "linux", "",
+                    system_path, data_path, 128, "raw")
+manager = VmManager()
+host = HostCapabilities("linux", "x86_64", False, False, True, False, True, False, False)
+manager.register(profile, host, "linux", "raw", False)
+runtime = LinuxMcpRuntime(manager, "linux-mcp", "/bin/true")
+listed = handle_linux_mcp_line('{"jsonrpc":"2.0","id":9,"method":"tools/list"}', manager, runtime)
+assert listed.find("vm_ssh_exec") >= 0
+assert listed.find("vm_network_interfaces") >= 0
+assert listed.find("vm_network_set") >= 0
+assert listed.find("vm_native_api") >= 0
+interfaces = handle_linux_mcp_line('{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"vm_network_interfaces","arguments":{}}}', manager, runtime)
+assert interfaces.find("lo") >= 0
+malformed = handle_linux_mcp_line('{"jsonrpc":"2.0","id":0,"method":"tools/call","params":{"name":"vm_data_resize","arguments":{"vm_id":"linux-mcp","data_size_mb":"abc"}}}', manager, runtime)
+assert malformed.find("must be an integer") >= 0
+lan = handle_linux_mcp_line('{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"vm_network_set","arguments":{"vm_id":"linux-mcp","mode":"lan","interface":"eth0"}}}', manager, runtime)
+assert lan.find("network set:lan") >= 0
+missing_lan = handle_linux_mcp_line('{"jsonrpc":"2.0","id":82,"method":"tools/call","params":{"name":"vm_network_set","arguments":{"vm_id":"linux-mcp","mode":"lan","interface":"definitely-missing-interface"}}}', manager, runtime)
+assert missing_lan.find("LAN interface was not found") >= 0
+nat = handle_linux_mcp_line('{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"vm_network_set","arguments":{"vm_id":"linux-mcp","mode":"nat"}}}', manager, runtime)
+assert nat.find("network set:nat") >= 0
+native_guard = handle_linux_mcp_line('{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"vm_native_api","arguments":{"vm_id":"linux-mcp","action":"vm.info"}}}', manager, runtime)
+assert native_guard.find("native API is available only") >= 0
+created = handle_linux_mcp_line('{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"vm_data_create","arguments":{"vm_id":"linux-mcp"}}}', manager, runtime)
+assert created.find("data disk created") >= 0
+assert file_size(data_path) == 128 * 1048576
+resized = handle_linux_mcp_line('{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"vm_data_resize","arguments":{"vm_id":"linux-mcp","data_size_mb":256}}}', manager, runtime)
+assert resized.find("data disk resized:256MB") >= 0
+assert file_size(data_path) == 256 * 1048576
+cloned = handle_linux_mcp_line('{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"vm_clone","arguments":{"vm_id":"linux-mcp","new_id":"linux-mcp-clone","new_name":"Linux MCP clone","data_path":"/tmp/daomaivm-linux-mcp-clone.img","data_size_mb":384}}}', manager, runtime)
+assert cloned.find("cloned:linux-mcp-clone") >= 0
+assert file_size(clone_path) == 384 * 1048576
+remove_file(data_path)
+remove_file(clone_path)
+print("linux_mcp_compile: ok")

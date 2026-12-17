@@ -1,0 +1,62 @@
+"""Linux Cloud Hypervisor HTTP transport using the existing light socket FFI."""
+
+from posix import posix_close, posix_poll, posix_read, posix_write_all
+from control.qmp_transport_linux_light import _address, _connect, _socket, _write_bytes
+from control.cloud_hypervisor_api import CloudHypervisorRequest
+from control.cloud_hypervisor_http_common import CloudHypervisorResponse, MAX_RESPONSE, parse_cloud_hypervisor_response
+
+
+SOCK_STREAM: int = 1
+POLLIN: int = 1
+
+
+def _wire(request: CloudHypervisorRequest) -> str:
+    return (request.method + " " + request.path + " HTTP/1.1\r\n" +
+            "Host: localhost\r\nConnection: close\r\n" +
+            "Content-Type: application/json\r\nContent-Length: " + str(len(request.body)) +
+            "\r\n\r\n" + request.body)
+
+
+class CloudHypervisorLinuxTransport:
+    fd: int
+
+    def __init__(self, socket_path: str) -> None:
+        if socket_path == "" or socket_path.find("\x00") >= 0:
+            raise ValueError("Cloud Hypervisor API socket path is invalid")
+        self.fd = int(_socket(i32(1), i32(SOCK_STREAM), i32(0)))
+        if self.fd < 0: raise ValueError("Cloud Hypervisor API socket creation failed")
+        address = _address(socket_path)
+        raw_path: list[u8] = socket_path.encode_utf8z()
+        if int(_connect(i32(self.fd), address, u32(2 + len(raw_path)))) != 0:
+            posix_close(self.fd)
+            raise ValueError("Cloud Hypervisor API socket connection failed")
+
+    def request(self, request: CloudHypervisorRequest,
+                timeout_ms: int = 1500) -> CloudHypervisorResponse:
+        if request.path.find("/api/v1/") != 0:
+            raise ValueError("Cloud Hypervisor API path is not local/allowlisted")
+        if posix_write_all(self.fd, _write_bytes(_wire(request).encode_utf8z()[:-1])) != 0:
+            raise ValueError("Cloud Hypervisor API write failed")
+        output: list[u8] = []
+        waited: int = 0
+        while waited < timeout_ms and len(output) < MAX_RESPONSE:
+            events: list[int] = [POLLIN]
+            revents: list[int] = [0]
+            slice_ms: int = timeout_ms - waited
+            if slice_ms > 100: slice_ms = 100
+            if posix_poll([self.fd], events, revents, slice_ms) <= 0:
+                waited += slice_ms
+                continue
+            data: list[int] = []
+            count: int = posix_read(self.fd, data, MAX_RESPONSE - len(output))
+            if count <= 0: break
+            for byte in data: output.append(u8(byte))
+            try:
+                return parse_cloud_hypervisor_response(output.decode_utf8())
+            except ValueError as error:
+                if str(error).find("incomplete") < 0: raise error
+            waited += slice_ms
+        return parse_cloud_hypervisor_response(output.decode_utf8())
+
+    def close(self) -> None:
+        posix_close(self.fd)

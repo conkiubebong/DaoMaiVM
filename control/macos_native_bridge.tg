@@ -1,0 +1,108 @@
+"""Narrow argv boundary for the optional native macOS helper.
+
+The helper is intentionally an ordinary executable boundary. Tigr owns profile
+validation and lifecycle policy; a small Rust companion owns the host API
+objects. No shell text, Objective-C selector, or unbounded host command crosses
+this boundary. Until a real macOS host smoke passes, the backend resolver keeps
+this path opt-in and does not advertise it automatically.
+"""
+
+from control.profile import VmLaunchPlan, VmProfile, validate_profile
+
+
+def _arg(value: str, field: str) -> str:
+    if value == "":
+        raise ValueError(field + " must not be empty")
+    if "\0" in value:
+        raise ValueError(field + " contains a NUL byte")
+    return value
+
+
+def _path_arg(value: str, field: str) -> str:
+    return _arg(value, field)
+
+
+def build_macos_native_helper_plan(profile: VmProfile, helper: str,
+                                   control_path: str = "") -> VmLaunchPlan:
+    """Build the stable command contract consumed by the Rust host helper."""
+    validate_profile(profile)
+    _arg(helper, "macOS native helper")
+    if profile.guest != "linux":
+        raise ValueError("native macOS helper currently supports Linux guests only")
+    if profile.firmware_path == "":
+        raise ValueError("native macOS helper requires a Linux kernel path")
+    if profile.iso_path != "" or profile.disk_path != "":
+        raise ValueError("native macOS helper accepts kernel/virtio profiles, not ISO-only profiles")
+    if profile.vendor_ramdisk_path != "" or profile.dtb_path != "":
+        raise ValueError("native macOS helper requires merged boot artifacts")
+    args: list[str] = ["start", "--id", _arg(profile.id, "VM id"),
+                       "--memory-mb", str(profile.memory_mb),
+                       "--cpus", str(profile.cpus),
+                       "--kernel", _path_arg(profile.firmware_path, "kernel")]
+    if profile.initrd_path != "":
+        args += ["--initrd", _path_arg(profile.initrd_path, "initrd")]
+    if profile.system_image_path != "":
+        args += ["--system", _path_arg(profile.system_image_path, "system image")]
+    if profile.data_path != "":
+        args += ["--data", _path_arg(profile.data_path, "data image")]
+    if profile.serial_path != "":
+        args += ["--serial", _path_arg(profile.serial_path, "serial path")]
+    if control_path != "":
+        args += ["--control", _path_arg(control_path, "control path")]
+    args += ["--network", _arg(profile.network_mode, "network mode")]
+    if profile.network_interface != "":
+        args += ["--interface", _arg(profile.network_interface, "network interface")]
+    forward_index: int = 0
+    while forward_index < len(profile.forwards):
+        forward = profile.forwards[forward_index]
+        args += ["--forward", _arg(forward.protocol, "forward protocol"),
+                 _arg(forward.host_address, "forward host address"),
+                 str(forward.host_port), str(forward.guest_port)]
+        forward_index += 1
+    return VmLaunchPlan(helper, args)
+
+
+def build_macos_restore_plan(profile: VmProfile, helper: str,
+                             control_path: str = "") -> VmLaunchPlan:
+    """Build the typed Apple Silicon macOS-guest restore contract.
+
+    The Rust helper validates this argv on every host, but does not claim a
+    running VM until the native Virtualization.framework lifecycle is wired and
+    smoke-tested on macOS.
+    """
+    validate_profile(profile)
+    _arg(helper, "macOS native helper")
+    if profile.guest != "macos":
+        raise ValueError("macOS restore helper requires a macOS guest profile")
+    if profile.arch != "aarch64":
+        raise ValueError("macOS restore helper requires an Apple Silicon profile")
+    if profile.iso_path == "" or not profile.iso_path.endswith(".ipsw"):
+        raise ValueError("macOS restore helper requires an IPSW path")
+    args: list[str] = ["start", "--id", _arg(profile.id, "VM id"),
+                       "--guest", "macos", "--restore",
+                       _path_arg(profile.iso_path, "restore image"),
+                       "--memory-mb", str(profile.memory_mb),
+                       "--cpus", str(profile.cpus)]
+    if profile.data_path != "":
+        args += ["--data", _path_arg(profile.data_path, "data image")]
+    if profile.serial_path != "":
+        args += ["--serial", _path_arg(profile.serial_path, "serial path")]
+    if control_path != "":
+        args += ["--control", _path_arg(control_path, "control path")]
+    args += ["--network", _arg(profile.network_mode, "network mode")]
+    if profile.network_interface != "":
+        args += ["--interface", _arg(profile.network_interface, "network interface")]
+    forward_index: int = 0
+    while forward_index < len(profile.forwards):
+        forward = profile.forwards[forward_index]
+        args += ["--forward", _arg(forward.protocol, "forward protocol"),
+                 _arg(forward.host_address, "forward host address"),
+                 str(forward.host_port), str(forward.guest_port)]
+        forward_index += 1
+    return VmLaunchPlan(helper, args)
+
+
+def build_macos_native_stop_plan(helper: str, vm_id: str) -> VmLaunchPlan:
+    """Build a bounded typed stop command for the same helper process."""
+    return VmLaunchPlan(_arg(helper, "macOS native helper"),
+                        ["stop", "--id", _arg(vm_id, "VM id")])

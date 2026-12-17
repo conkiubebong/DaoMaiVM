@@ -1,0 +1,19 @@
+from tigrfs_windows import exists, file_size, remove_dir, remove_file
+from control.storage import VmStorageSpec, clone_data_disk, create_data_disk
+
+
+base = "work\\storage-smoke\\base.img"
+clone = "work\\storage-smoke\\clone.img"
+try:
+    if exists(base): remove_file(base)
+    if exists(clone): remove_file(clone)
+    create_data_disk(VmStorageSpec("work\\storage-smoke\\system.img", base, 128))
+    assert exists(base)
+    clone_data_disk(base, clone, 256)
+    assert exists(clone)
+    assert file_size(clone) == 256 * 1024 * 1024
+finally:
+    if exists(base): remove_file(base)
+    if exists(clone): remove_file(clone)
+    if exists("work\\storage-smoke"): remove_dir("work\\storage-smoke")
+print("storage_windows_integration: ok")

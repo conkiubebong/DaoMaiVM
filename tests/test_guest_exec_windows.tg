@@ -1,0 +1,11 @@
+from control.console import ConsolePlan
+from control.guest_exec_windows import run_guest_console
+
+
+failed: bool = False
+try:
+    run_guest_console(ConsolePlan("bad", "cmd.exe", []))
+except ValueError:
+    failed = True
+assert failed
+print("test_guest_exec_windows: ok")

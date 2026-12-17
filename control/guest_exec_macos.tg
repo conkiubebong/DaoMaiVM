@@ -1,0 +1,58 @@
+"""Bounded Darwin execution of validated SSH/ADB guest-console argv."""
+
+from control.console import ConsolePlan
+from control.macos_pipe_process_light import DarwinPipeChild, spawn_capture
+
+
+class MacosGuestResult:
+    started: bool
+    timed_out: bool
+    exit_code: int
+    output: list[int]
+    error: str
+
+    def __init__(self) -> None:
+        self.started = False
+        self.timed_out = False
+        self.exit_code = -1
+        self.output = []
+        self.error = ""
+
+    def out_text(self) -> str:
+        data: list[u8] = []
+        for value in self.output: data.append(u8(value & 255))
+        return data.decode_utf8()
+
+    def err_text(self) -> str:
+        return ""
+
+    def success(self) -> bool:
+        return self.started and not self.timed_out and self.exit_code == 0
+
+
+def run_guest_console_macos(plan: ConsolePlan, timeout_ms: int = 10000,
+                            max_output: int = 65536) -> MacosGuestResult:
+    if plan.executable not in ["ssh", "adb"]:
+        raise ValueError("guest console executable is not allowed")
+    if timeout_ms < 100 or timeout_ms > 120000:
+        raise ValueError("guest console timeout is out of range")
+    if max_output < 1024 or max_output > 4194304:
+        raise ValueError("guest console output limit is out of range")
+    result = MacosGuestResult()
+    child: DarwinPipeChild = spawn_capture(plan.executable, plan.args, max_output)
+    if not child.running:
+        result.error = "guest console process start failed"
+        return result
+    result.started = True
+    elapsed: int = 0
+    while child.running and elapsed < timeout_ms:
+        child.pump(50)
+        for value in child.take_output(): result.output.append(value)
+        elapsed += 50
+    if child.running:
+        result.timed_out = True
+        child.stop()
+        child.pump()
+    for value in child.take_output(): result.output.append(value)
+    result.exit_code = child.exit_code
+    return result

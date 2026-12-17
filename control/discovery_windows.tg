@@ -1,0 +1,149 @@
+"""Executable discovery using tigr_process PATH/PATHEXT rules."""
+
+from proc_command import LOOK_OK, ProcLook
+from proc_windows import proc_find_program, proc_getenv
+from tigrfs_windows import exists
+
+
+@extern("C", dll="kernel32.dll")
+def LoadLibraryW(name: list[u16]) -> int:
+    pass
+
+
+@extern("C", dll="kernel32.dll")
+def FreeLibrary(module: int) -> i32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def GetProcAddress(module: int, name: list[u8]) -> int:
+    pass
+
+@extern("C", indirect=True)
+def call_whv_get_capability(address: int, capability: u32, buffer: list[u8],
+                            buffer_size: u32, written: list[u32]) -> i32:
+    pass
+
+
+def find_program(program: str) -> str:
+    """Return an absolute executable path, or an empty string when unavailable."""
+    look: ProcLook = proc_find_program(program, proc_getenv("PATH"), False)
+    if look.status != LOOK_OK:
+        return ""
+    return look.path
+
+
+def _native_search_path() -> str:
+    """Search installed tools and DaoMaiVM-local native runtime bundles.
+
+    The local entries keep a self-contained checkout convenient while the
+    environment override lets a packaged build place optional binaries next
+    to its launcher. Discovery remains opt-in: a missing executable still
+    returns an empty path and never changes backend capability by guesswork.
+    """
+    search: str = proc_getenv("PATH")
+    override: str = proc_getenv("DAOMAIVM_NATIVE_DIR")
+    if override != "":
+        search += ";" + override
+    search += ";work\\runtime"
+    search += ";work\\research\\crosvm-target-win-gpu\\release"
+    search += ";work\\research\\cloud-hypervisor\\target\\release"
+    return search
+
+
+def _find_native_program(program: str) -> str:
+    # proc_find_program follows PATH semantics, but a relative project-local
+    # directory is not guaranteed to be expanded by every Windows launcher.
+    # Check the bounded runtime candidates directly first.
+    local_dirs: list[str] = ["work\\runtime",
+                             "work\\research\\crosvm-target-win-gpu\\release",
+                             "work\\research\\cloud-hypervisor\\target\\release"]
+    override: str = proc_getenv("DAOMAIVM_NATIVE_DIR")
+    if override != "": local_dirs.append(override)
+    # Windows must never select an ELF artifact from a cross-build checkout.
+    # The local native runtime contract is a PE executable.
+    names: list[str] = [program + ".exe"]
+    directory_index: int = 0
+    while directory_index < len(local_dirs):
+        name_index: int = 0
+        while name_index < len(names):
+            candidate: str = local_dirs[directory_index] + "\\" + names[name_index]
+            if exists(candidate):
+                return candidate
+            name_index += 1
+        directory_index += 1
+    look: ProcLook = proc_find_program(program, _native_search_path(), False)
+    return look.path if look.status == LOOK_OK else ""
+
+
+def find_compatibility_backend(arch: str) -> str:
+    # The compatibility package commonly installs here without modifying the
+    # inherited PATH of an already-running desktop process.
+    search_path: str = proc_getenv("PATH") + ";C:\\Program Files\\qemu"
+    if arch == "x86":
+        look: ProcLook = proc_find_program("qemu-system-i386", search_path, False)
+        return look.path if look.status == LOOK_OK else ""
+    if arch == "aarch64":
+        look: ProcLook = proc_find_program("qemu-system-aarch64", search_path, False)
+        return look.path if look.status == LOOK_OK else ""
+    if arch == "armv6" or arch == "armv7":
+        look = proc_find_program("qemu-system-arm", search_path, False)
+        return look.path if look.status == LOOK_OK else ""
+    if arch == "riscv32":
+        look = proc_find_program("qemu-system-riscv32", search_path, False)
+        return look.path if look.status == LOOK_OK else ""
+    if arch == "riscv64":
+        look = proc_find_program("qemu-system-riscv64", search_path, False)
+        return look.path if look.status == LOOK_OK else ""
+    if arch == "mips":
+        look = proc_find_program("qemu-system-mips", search_path, False)
+        return look.path if look.status == LOOK_OK else ""
+    if arch == "mips64":
+        look = proc_find_program("qemu-system-mips64", search_path, False)
+        return look.path if look.status == LOOK_OK else ""
+    if arch == "ppc64":
+        look = proc_find_program("qemu-system-ppc64", search_path, False)
+        return look.path if look.status == LOOK_OK else ""
+    if arch == "sparc64":
+        look = proc_find_program("qemu-system-sparc64", search_path, False)
+        return look.path if look.status == LOOK_OK else ""
+    look = proc_find_program("qemu-system-x86_64", search_path, False)
+    return look.path if look.status == LOOK_OK else ""
+
+
+def find_native_microvm() -> str:
+    """Find the optional primary native microVM executable."""
+    return _find_native_program("crosvm")
+
+
+def find_native_microvm_alt() -> str:
+    """Find the optional alternate native microVM executable."""
+    return _find_native_program("cloud-hypervisor")
+
+
+def find_image_tool() -> str:
+    """Find the optional image utility without requiring PATH mutation."""
+    search_path: str = proc_getenv("PATH") + ";C:\\Program Files\\qemu"
+    look = proc_find_program("qemu-img", search_path, False)
+    return look.path if look.status == LOOK_OK else ""
+
+
+def has_whpx() -> bool:
+    """Probe that the Windows hypervisor platform is present and enabled."""
+    module: int = int(LoadLibraryW("WinHvPlatform.dll".encode_utf16z()))
+    if module == 0:
+        return False
+    # WHvCapabilityCodeHypervisorPresent is capability code 0.  Merely finding
+    # the DLL is insufficient: the optional Windows hypervisor can be disabled
+    # in firmware or in the host configuration while the DLL remains installed.
+    entry: int = GetProcAddress(module, "WHvGetCapability".encode_utf8z())
+    if entry == 0:
+        FreeLibrary(module)
+        return False
+    # WHvCapabilityCodeHypervisorPresent returns a BOOL (4 bytes), not a
+    # one-byte flag. A one-byte buffer makes WHvGetCapability reject the probe
+    # even when QEMU can launch with WHPX.
+    present: list[u8] = [u8(0), u8(0), u8(0), u8(0)]
+    written: list[u32] = [u32(0)]
+    status: i32 = call_whv_get_capability(entry, u32(0), present, u32(4), written)
+    FreeLibrary(module)
+    return status == i32(0) and present[0] != u8(0) and written[0] >= u32(4)

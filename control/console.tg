@@ -1,0 +1,49 @@
+"""Validated argv plans for guest SSH and Android ADB consoles."""
+
+from control.ports import validate_port
+
+
+class ConsolePlan:
+    kind: str
+    executable: str
+    args: list[str]
+
+    def __init__(self, kind: str, executable: str, args: list[str]) -> None:
+        self.kind = kind
+        self.executable = executable
+        self.args = args
+
+
+def _required(value: str, name: str) -> None:
+    if value == "":
+        raise ValueError(name + " must not be empty")
+    if value.find("\x00") >= 0:
+        raise ValueError(name + " contains NUL")
+
+
+def build_ssh_plan(host: str, port: int, user: str, command: list[str]) -> ConsolePlan:
+    _required(host, "host")
+    _required(user, "user")
+    validate_port(port)
+    if len(command) == 0:
+        raise ValueError("SSH command must not be empty")
+    args: list[str] = ["-p", str(port), user + "@" + host]
+    i: int = 0
+    while i < len(command):
+        _required(command[i], "SSH command argument")
+        args.append(command[i])
+        i += 1
+    return ConsolePlan("ssh", "ssh", args)
+
+
+def build_adb_plan(serial: str, command: list[str]) -> ConsolePlan:
+    _required(serial, "serial")
+    if len(command) == 0:
+        raise ValueError("ADB command must not be empty")
+    args: list[str] = ["-s", serial, "shell"]
+    i: int = 0
+    while i < len(command):
+        _required(command[i], "ADB command argument")
+        args.append(command[i])
+        i += 1
+    return ConsolePlan("adb", "adb", args)

@@ -1,0 +1,27 @@
+from control.macos_native_bridge import build_macos_native_helper_plan, build_macos_native_stop_plan, build_macos_restore_plan
+from control.launch import build_resolved_launch_plan
+from control.profile import PortForward, VmProfile
+
+
+profile = VmProfile("mac-native", "macOS native boundary", "aarch64", "virt",
+                    512, 2, "", "", "raw", "/images/Image",
+                    "nat", "", "work/mac-native.serial",
+                    [PortForward("tcp", "127.0.0.1", 22022, 22)], "linux", "",
+                    "/images/system.img", "work/mac-native/data.img", 2048,
+                    "raw", "/images/initrd", "", "")
+plan = build_macos_native_helper_plan(profile, "/Applications/DaoMaiVM/native-host-helper",
+                                      "work/mac-native.control")
+resolved = build_resolved_launch_plan(profile, "host-native",
+                                      "/Applications/DaoMaiVM/native-host-helper",
+                                      "hvf", "work/mac-native.control")
+assert plan.executable.find("native-host-helper") >= 0
+assert resolved.args[0] == "start"
+assert plan.args[0] == "start"
+assert plan.args.index("--kernel") >= 0
+assert plan.args.index("--system") >= 0
+assert plan.args.index("--data") >= 0
+assert plan.args.index("--forward") >= 0
+stop = build_macos_native_stop_plan(plan.executable, profile.id)
+assert stop.args[0] == "stop"
+assert stop.args[2] == "mac-native"
+print("macos_native_bridge_compile: ok")

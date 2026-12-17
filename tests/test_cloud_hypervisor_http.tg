@@ -1,0 +1,28 @@
+from control.cloud_hypervisor_api import build_cloud_hypervisor_request
+from control.cloud_hypervisor_http_common import parse_cloud_hypervisor_response
+
+response = parse_cloud_hypervisor_response("HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\n{\"ok\":1}")
+assert response.status == 200
+assert response.body == '{"ok":1}'
+
+no_content = parse_cloud_hypervisor_response("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n")
+assert no_content.status == 204
+assert no_content.body == ""
+
+chunked: bool = False
+try:
+    parse_cloud_hypervisor_response("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+except ValueError:
+    chunked = True
+assert chunked
+
+incomplete: bool = False
+try:
+    parse_cloud_hypervisor_response("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n{}")
+except ValueError:
+    incomplete = True
+assert incomplete
+
+request = build_cloud_hypervisor_request("vm.boot")
+assert request.path == "/api/v1/vm.boot"
+print("test_cloud_hypervisor_http: ok")

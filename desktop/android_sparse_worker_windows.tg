@@ -1,0 +1,16 @@
+"""One-shot worker used by the Windows UI for Android sparse conversion."""
+
+import sys
+from control.android_sparse_windows import convert_android_sparse_image
+
+
+if len(sys.argv) != 3:
+    print("usage: android_sparse_worker <source> <target>")
+    sys.exit(2)
+try:
+    convert_android_sparse_image(sys.argv[1], sys.argv[2])
+    print("android sparse conversion complete")
+    sys.exit(0)
+except Exception as error:
+    print("android sparse conversion failed: " + str(error))
+    sys.exit(1)

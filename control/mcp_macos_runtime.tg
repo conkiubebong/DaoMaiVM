@@ -1,0 +1,202 @@
+"""Darwin MCP runtime holder and thin lifecycle bridge."""
+
+from control.manager import VmManager
+from control.profile import PortForward, validate_profile
+from control.ports import validate_port
+from control.macos_pipe_process_light import DarwinPipeChild
+from control.storage_macos import clone_data_disk_macos, create_data_disk_macos, data_disk_exists_macos, remove_data_disk_macos, resize_data_disk_macos
+from control.storage import clone_vm_profile, validate_mcp_clone_target
+from control.workspace_macos import save_workspace_macos
+from control.macos_network import macos_network_interfaces
+
+
+class MacosMcpRuntime:
+    manager: VmManager
+    vm_id: str
+    executable: str
+    pid: int
+    child: DarwinPipeChild
+    running: bool
+    workspace_path: str
+
+    def __init__(self, manager: VmManager, vm_id: str, executable: str,
+                 workspace_path: str = "") -> None:
+        self.manager = manager
+        self.vm_id = vm_id
+        self.executable = executable
+        self.pid = 0
+        self.child = DarwinPipeChild()
+        self.running = False
+        self.workspace_path = workspace_path
+
+    def start(self) -> str:
+        return "use macos_start"
+
+    def stop(self) -> str:
+        return "use macos_stop"
+
+    def set_network_for(self, requested_vm_id: str, mode: str,
+                        interface: str) -> str:
+        record = self.manager.get(requested_vm_id)
+        if record.session.state != "stopped":
+            return "error: stop the VM before changing its network"
+        if mode not in ["nat", "lan", "none"]:
+            return "error: network mode must be nat, lan or none"
+        if mode == "lan" and interface == "":
+            return "error: LAN interface is required"
+        if "\0" in interface or "," in interface:
+            return "error: LAN interface contains an invalid character"
+        if mode == "lan":
+            available = macos_network_interfaces()
+            found: bool = False
+            for iface_name in available:
+                if iface_name == interface:
+                    found = True
+                    break
+            if not found:
+                return "error: LAN interface was not found on this host"
+        old_mode = record.profile.network_mode
+        old_interface = record.profile.network_interface
+        record.profile.network_mode = mode
+        record.profile.network_interface = interface if mode == "lan" else ""
+        try:
+            validate_profile(record.profile)
+            if self.workspace_path != "":
+                profiles = []
+                for item in self.manager.records: profiles.append(item.profile)
+                save_workspace_macos(self.workspace_path, profiles)
+        except ValueError as error:
+            record.profile.network_mode = old_mode
+            record.profile.network_interface = old_interface
+            return "error: " + str(error)
+        return "network set:" + mode
+
+    def stop_all(self) -> None:
+        """Release the Darwin child before the stdio companion exits."""
+        if self.running:
+            self.child.stop()
+            self.running = False
+        if len(self.manager.records) > 0:
+            self.manager.records[0].session.state = "stopped"
+
+    def create_data_for(self, requested_vm_id: str) -> str:
+        record = self.manager.get(requested_vm_id)
+        if record.session.state != "stopped":
+            return "error: stop the VM before creating data"
+        try:
+            create_data_disk_macos(record.profile.system_image_path,
+                                   record.profile.data_path,
+                                   record.profile.data_size_mb)
+            if self.workspace_path != "":
+                profiles = []
+                for item in self.manager.records: profiles.append(item.profile)
+                save_workspace_macos(self.workspace_path, profiles)
+        except ValueError as error:
+            return "error: " + str(error)
+        return "data disk created"
+
+    def resize_data_for(self, requested_vm_id: str, requested_size_mb: int) -> str:
+        record = self.manager.get(requested_vm_id)
+        if record.session.state != "stopped":
+            return "error: stop the VM before resizing data"
+        if record.profile.data_format != "raw":
+            return "error: only raw data disks can be resized in the Darwin companion"
+        try:
+            resize_data_disk_macos(record.profile.data_path, requested_size_mb)
+            record.profile.data_size_mb = requested_size_mb
+            if self.workspace_path != "":
+                profiles = []
+                for item in self.manager.records: profiles.append(item.profile)
+                save_workspace_macos(self.workspace_path, profiles)
+        except ValueError as error:
+            return "error: " + str(error)
+        return "data disk resized:" + str(requested_size_mb) + "MB"
+
+    def clone_vm(self, source_vm_id: str, new_id: str, new_name: str,
+                 new_data_path: str, requested_size_mb: int = 0) -> str:
+        source = self.manager.get(source_vm_id)
+        if source.session.state != "stopped":
+            return "error: stop the source VM before cloning"
+        if new_id == "" or new_name == "" or new_data_path == "":
+            return "error: clone id, name and data path are required"
+        if source.profile.data_format != "raw":
+            return "error: Darwin companion supports raw clone only"
+        size: int = requested_size_mb if requested_size_mb > 0 else source.profile.data_size_mb
+        if len(self.manager.records) > 1:
+            return "error: Darwin companion clone registry is already occupied"
+        registered: bool = False
+        try:
+            validate_mcp_clone_target(source.profile.data_path, new_data_path)
+            clone = clone_vm_profile(source.profile, new_id, new_name, new_data_path,
+                                     "work/" + new_id + ".qmp", size, 0,
+                                     "work/" + new_id + ".serial")
+            if data_disk_exists_macos(source.profile.data_path):
+                clone_data_disk_macos(source.profile.data_path, new_data_path, size)
+            else:
+                create_data_disk_macos(clone.system_image_path, new_data_path, size)
+            self.manager.register_clone_profile(source_vm_id, clone)
+            registered = True
+            if self.workspace_path != "":
+                profiles = []
+                for item in self.manager.records: profiles.append(item.profile)
+                save_workspace_macos(self.workspace_path, profiles)
+        except ValueError as error:
+            if registered:
+                self.manager.unregister(new_id)
+            if data_disk_exists_macos(new_data_path):
+                remove_data_disk_macos(new_data_path)
+            return "error: " + str(error)
+        return "cloned:" + new_id
+
+    def add_forward_for(self, requested_vm_id: str, protocol: str,
+                        host_address: str, host_port: int,
+                        guest_port: int) -> str:
+        record = self.manager.get(requested_vm_id)
+        if record.session.state != "stopped": return "error: stop the VM before changing port forwards"
+        if protocol not in ["tcp", "udp"]: return "error: forward protocol must be tcp or udp"
+        if host_address != "127.0.0.1" and host_address != "localhost": return "error: host forward address must be loopback"
+        normalized = "127.0.0.1" if host_address == "localhost" else host_address
+        try:
+            validate_port(host_port); validate_port(guest_port)
+        except ValueError as error:
+            return "error: " + str(error)
+        for candidate in self.manager.records:
+            for forward in candidate.profile.forwards:
+                if forward.protocol == protocol and forward.host_port == host_port and (forward.host_address == normalized or (forward.host_address == "localhost" and normalized == "127.0.0.1")):
+                    return "error: host port is already assigned"
+        record.profile.forwards.append(PortForward(protocol, normalized, host_port, guest_port))
+        try:
+            validate_profile(record.profile)
+            if self.workspace_path != "":
+                profiles = []
+                for item in self.manager.records: profiles.append(item.profile)
+                save_workspace_macos(self.workspace_path, profiles)
+        except ValueError as error:
+            record.profile.forwards.pop()
+            return "error: " + str(error)
+        return "forward added:" + protocol + ":" + str(host_port) + "->" + str(guest_port)
+
+    def remove_forward_for(self, requested_vm_id: str, index: int) -> str:
+        record = self.manager.get(requested_vm_id)
+        if record.session.state != "stopped": return "error: stop the VM before changing port forwards"
+        if index < 0 or index >= len(record.profile.forwards): return "error: forward index is out of range"
+        removed = record.profile.forwards.pop(index)
+        try:
+            validate_profile(record.profile)
+            if self.workspace_path != "":
+                profiles = []
+                for item in self.manager.records: profiles.append(item.profile)
+                save_workspace_macos(self.workspace_path, profiles)
+        except ValueError as error:
+            record.profile.forwards.insert(index, removed)
+            return "error: " + str(error)
+        return "forward removed:" + str(index)
+
+
+def macos_stop(runtime: MacosMcpRuntime) -> str:
+    if runtime.running:
+        runtime.child.stop()
+        runtime.running = False
+    if len(runtime.manager.records) > 0:
+        runtime.manager.records[0].session.state = "stopped"
+    return "stopped"

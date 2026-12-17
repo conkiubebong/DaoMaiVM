@@ -1,0 +1,82 @@
+"""Small Darwin argv launcher used by the macOS MCP companion."""
+
+import mem
+
+@extern("C", dll="libSystem.B.dylib", name="posix_spawn")
+def _spawn(pid: list[int], path: int, actions: int, attr: int, argv: int, envp: int) -> i32: pass
+@extern("C", dll="libSystem.B.dylib", name="malloc")
+def _malloc(size: int) -> int: pass
+@extern("C", dll="libSystem.B.dylib", name="free")
+def _free(block: int) -> None: pass
+@extern("C", dll="libSystem.B.dylib", name="memcpy")
+def _memcpy(destination: int, source: int, size: int) -> int: pass
+@extern("C", dll="libSystem.B.dylib", name="kill")
+def _kill(pid: i32, signal: i32) -> i32: pass
+@extern("C", dll="libSystem.B.dylib", name="setpgid")
+def _setpgid(pid: i32, group: i32) -> i32: pass
+@extern("C", dll="libSystem.B.dylib", name="waitpid")
+def _waitpid(pid: i32, status: list[int], flags: i32) -> i32: pass
+
+SIGKILL = 9
+
+
+def _cstring(value: str) -> int:
+    data: list[u8] = value.encode_utf8z()
+    words: list[int] = []
+    offset: int = 0
+    while offset < len(data):
+        word: int = 0
+        index: int = 0
+        while index < 8 and offset + index < len(data):
+            word = word | (int(data[offset + index]) << (index * 8))
+            index += 1
+        words.append(word)
+        offset += 8
+    block: int = _malloc(len(words) * 8)
+    if block != 0: _memcpy(block, mem.address_of(words), len(words) * 8)
+    return block
+
+
+def spawn_argv(program: str, args: list[str]) -> int:
+    if program == "" or len(args) > 4096: return -1
+    strings: list[int] = []
+    pointers: list[int] = []
+    first: int = _cstring(program)
+    if first == 0: return -1
+    strings.append(first)
+    pointers.append(first)
+    for arg in args:
+        block: int = _cstring(arg)
+        if block == 0:
+            for old in strings: _free(old)
+            return -1
+        strings.append(block)
+        pointers.append(block)
+    pointers.append(0)
+    argv: int = _malloc(len(pointers) * 8)
+    envp: int = _malloc(8)
+    if argv == 0 or envp == 0:
+        if argv != 0: _free(argv)
+        if envp != 0: _free(envp)
+        for old in strings: _free(old)
+        return -1
+    zero: list[int] = [0]
+    _memcpy(argv, mem.address_of(pointers), len(pointers) * 8)
+    _memcpy(envp, mem.address_of(zero), 8)
+    pid: list[int] = [0]
+    code: int = int(_spawn(pid, first, 0, 0, argv, envp))
+    _free(argv)
+    _free(envp)
+    for old in strings: _free(old)
+    if code != 0: return -1
+    # Put the backend in its own process group so stop can reap descendants.
+    _setpgid(i32(pid[0]), i32(pid[0]))
+    return int(pid[0])
+
+
+def stop_pid(pid: int) -> None:
+    if pid <= 0: return
+    if int(_kill(i32(-pid), i32(SIGKILL))) != 0:
+        _kill(i32(pid), i32(SIGKILL))
+    status: list[int] = [0]
+    _waitpid(i32(pid), status, i32(0))

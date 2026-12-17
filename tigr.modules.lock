@@ -6,7 +6,146 @@ url = "https://github.com/conkiubebong/tigr_daomaidbt/releases/download/v0.2.0/t
 sha256 = "ba99b596d0f510a20055aa3b55de000fec2b561bdaba1734569ee7a8e1356b05"
 
 [[package]]
+name = "tigr_process"
+version = "v0.4.0"
+url = "https://api.github.com/repos/conkiubebong/tigr_process/releases/assets/883931280"
+sha256 = "013afa2fc58949af2dc95f10fa22c8a66c1844046a0b51fdfe70b60d83de3ba8"
+
+[[package]]
+name = "tigr_fs"
+version = "v0.2.0"
+url = "https://api.github.com/repos/conkiubebong/tigr_fs/releases/assets/883894356"
+sha256 = "1c293eb2699d73d0d6c02c02e41a05df029a41acaa9d0030bd9546730045aa3e"
+
+
+[[package]]
+name = "tigr_task"
+version = "v0.2.1"
+url = "https://api.github.com/repos/conkiubebong/tigr_task/releases/assets/884867961"
+sha256 = "713c08d303bca3d297f5bcdd30d40d79b6de6d8d095076fae2299303c23d1a1b"
+
+[[package]]
+name = "tigr_system"
+version = "v0.3.1"
+url = "https://github.com/conkiubebong/tigr_system/releases/download/v0.3.1/tigr_system-v0.3.1.zip"
+sha256 = "6ee974759eca724121c34454b4594774a717e8a6d54b16fa2d855ff41c0af098"
+
+[[package]]
+name = "tigr_lock"
+version = "v0.2.1"
+url = "https://github.com/conkiubebong/tigr_lock/releases/download/v0.2.1/tigr_lock-v0.2.1.zip"
+sha256 = "3e8038d610ab0956bdbf5954322f8ff96976f2fb9aab6e1abe8fd60a022f394f"
+
+[[package]]
+name = "tigr_filewatcher"
+version = "v0.1.0"
+url = "https://github.com/conkiubebong/tigr_filewatcher/releases/download/v0.1.0/tigr_filewatcher-v0.1.0.zip"
+sha256 = "a6e7adae7c405df718e4d6f905e9b1d1ed88661e5c0b02e45b7301b90345354a"
+
+[[package]]
+name = "tigr_adb"
+version = "v0.2.1"
+url = "https://github.com/conkiubebong/tigr_adb/releases/download/v0.2.1/tigr_adb-v0.2.1.zip"
+sha256 = "cbe7715e13ce54c1cac3037276fe50fdd826fab36251375630ecc9bb13e39418"
+
+[[package]]
+name = "tigr_sqlite"
+version = "v0.2.1"
+url = "https://github.com/conkiubebong/tigr_sqlite/releases/download/v0.2.1/tigr_sqlite-v0.2.1.zip"
+sha256 = "f802455f20a4d5c8d72e102b220b8e49bb76b49a92b0428862c2f648d5b2ae5d"
+
+[[package]]
+name = "tigr_posix"
+version = "v0.1.0"
+url = "https://github.com/conkiubebong/tigr_posix/releases/download/v0.1.0/tigr_posix-v0.1.0.zip"
+sha256 = "8c75afa9024d2a3d08a80ae14d1760992f78c96032fc58134b7cd97dd8efa34a"
+
+[[package]]
+name = "tigr_win32"
+version = "v0.2.1"
+url = "https://github.com/conkiubebong/tigr_win32/releases/download/v0.2.1/tigr_win32-v0.2.1.zip"
+sha256 = "b4fa877d6f3efc56e8909147f381837568d137012a96dbcabda8b40ba55a2797"
+
+[[package]]
+name = "tigr_lz4"
+version = "v0.1.5"
+url = "https://github.com/conkiubebong/tigr_lz4/releases/download/v0.1.5/tigr_lz4-v0.1.5.zip"
+sha256 = "a9e412e3a738b59f8734e1abf08a1a4f2080df84203da2900736cf873df8abc3"
+
+[[package]]
+name = "tigr_image"
+version = "v0.3.0"
+url = "https://github.com/conkiubebong/tigr_image/releases/download/v0.3.0/tigr_image-v0.3.0.zip"
+sha256 = "36fd3a445073a5e2c88696e634ace6dfe6ea3d3cb28ff04b8cf6f0930ba8400b"
+
+[[package]]
+name = "tigr_net"
+version = "v0.3.2"
+url = "https://github.com/conkiubebong/tigr_net/releases/download/v0.3.2/tigr_net-v0.3.2.zip"
+sha256 = "3224c43c94927d421ee85f3c4798b8b611601afa9c925f4ba2d3940accaa9749"
+
+[[package]]
+name = "tigr_json"
+version = "v0.4.1"
+url = "https://github.com/conkiubebong/tigr_json/releases/download/v0.4.1/tigr_json-v0.4.1.zip"
+sha256 = "f25d242d4dd69006c7c6100b043f3f185e30103abeee989512477397430d6ab4"
+
+[[package]]
+name = "tigr_serial"
+version = "v0.2.2"
+url = "https://github.com/conkiubebong/tigr_serial/releases/download/v0.2.2/tigr_serial-v0.2.2.zip"
+sha256 = "862f58a5ade840c8319124c64c9daa64a94586ddf662beaef81d3aa469ebfba0"
+
+[[package]]
 name = "tigr_elf"
-version = "v0.1.1"
-url = "https://github.com/conkiubebong/tigr_elf/releases/download/v0.1.1/tigr_elf-v0.1.1.zip"
-sha256 = "5db49c8a7961df14a95efdab7f537178087ae5fcfb998a9ffedc2d6da329a422"
+version = "v0.2.1"
+url = "https://github.com/conkiubebong/tigr_elf/releases/download/v0.2.1/tigr_elf-v0.2.1.zip"
+sha256 = "a78eb57658462be05a9c10deb8e53c55c5e005e173ad9ac0d842ff774543de95"
+
+[[package]]
+name = "tigr_tar"
+version = "v0.1.0"
+url = "https://github.com/conkiubebong/tigr_tar/releases/download/v0.1.0/tigr_tar-v0.1.0.zip"
+sha256 = "045864ead0cf3198d80290c30b93e3ac97d91f63d00a8c7370f3d6634c337817"
+
+[[package]]
+name = "tigr_compression"
+version = "v0.3.1"
+url = "https://github.com/conkiubebong/tigr_compression/releases/download/v0.3.1/tigr_compression-v0.3.1.zip"
+sha256 = "eb5e8e965729f0b70f111c07d438e3b858f5a5e3cda63b2413ca38c179d64392"
+
+[[package]]
+name = "tigr_deflate"
+version = "v0.4.0"
+url = "https://github.com/conkiubebong/tigr_deflate/releases/download/v0.4.0/tigr_deflate-v0.4.0.zip"
+sha256 = "3931dd3f101ab43e7fad4a699bcda1ab42070fad274e72874f6f49e2119958ab"
+
+[[package]]
+name = "tigr_base64"
+version = "v0.2.1"
+url = "https://github.com/conkiubebong/tigr_base64/releases/download/v0.2.1/tigr_base64-v0.2.1.zip"
+sha256 = "b2793ee5514e4dfa224521dd0207690b8934f8674720197245c272d990b795c1"
+
+[[package]]
+name = "tigr_bytesutil"
+version = "v0.2.1"
+url = "https://github.com/conkiubebong/tigr_bytesutil/releases/download/v0.2.1/tigr_bytesutil-v0.2.1.zip"
+sha256 = "f32af480582a44468a621c4b23df464d11a0bc2ab00c99c73f9c682f7fef5de5"
+
+[[package]]
+name = "tigr_winsock"
+version = "v0.3.0"
+url = "https://github.com/conkiubebong/tigr_winsock/releases/download/v0.3.0/tigr_winsock-v0.3.0.zip"
+sha256 = "b81de513dec496f446a95c99a5479cf3718434a2b1350b2b1f622d1a0caa2b68"
+
+[[package]]
+name = "tigr_daomaiui"
+version = "v0.3.22"
+url = "https://github.com/conkiubebong/tigr_daomaiui/releases/download/v0.3.22/tigr_daomaiui-v0.3.22.zip"
+sha256 = "18b3ddbc3cebad9108a21ea9e7925c8abd42680813b0c967a20ed31782818668"
+
+[[package]]
+name = "tigr-anything"
+version = "v0.1.4"
+url = "https://api.github.com/repos/conkiubebong/tigr-anything/releases/assets/864094905"
+sha256 = "de8c6a1a3abcd55757cb72a5e5585a0b454a24282df05d39eee1bbc6c2d0abb1"

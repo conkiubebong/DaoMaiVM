@@ -1,0 +1,18 @@
+from control.android_system_windows import android_system_boot_ready, classify_android_system_image, find_android_ap_companion
+from tigrfs_windows import exists, file_size
+
+system_path = "C:\\Users\\Admin\\Downloads\\SAMFW\\.COM_SM-G990E_XXV_G990EXXSIGYI3_fac\\system.img"
+if not exists(system_path):
+    system_path = "C:\\Users\\Admin\\Downloads\\SAMFW.COM_SM-G990E_XXV_G990EXXSIGYI3_fac\\system.img"
+
+if not exists(system_path):
+    print("test_real_android_import_windows: skipped (system.img unavailable)")
+else:
+    kind = classify_android_system_image(system_path)
+    assert kind == "raw-ext4"
+    assert file_size(system_path) > 1024 * 1024 * 1024
+    assert not android_system_boot_ready(kind, "")
+    ap_path = find_android_ap_companion(system_path)
+    if ap_path != "":
+        assert exists(ap_path)
+    print("test_real_android_import_windows: kind=" + kind + " ap=" + ("found" if ap_path != "" else "missing"))

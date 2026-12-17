@@ -1,0 +1,19 @@
+"""One bounded direct ADB worker; main MCP stays independent of WinSock FFI."""
+
+import sys
+from android_adb_transport_windows import run_adb_shell
+
+
+if len(sys.argv) != 3 and len(sys.argv) != 4:
+    print("usage: android_adb_worker <serial> <command> [port]")
+    sys.exit(2)
+port = 5037
+if len(sys.argv) == 4:
+    port = int(sys.argv[3])
+result = run_adb_shell(sys.argv[1], sys.argv[2], port=port)
+if result.out_text() != "": print(result.out_text())
+if result.err_text() != "": print(result.err_text())
+if not result.success():
+    if result.error != "": print(result.error)
+    sys.exit(1)
+sys.exit(result.exit_code)

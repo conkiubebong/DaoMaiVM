@@ -1,0 +1,18 @@
+from control.native_microvm_control import build_native_stop_plan
+
+plan = build_native_stop_plan("native-vmm", "work\\vm-1.control")
+assert plan.executable == "native-vmm"
+assert len(plan.args) == 2
+assert plan.args[0] == "stop"
+assert plan.args[1] == "work\\vm-1.control"
+try:
+    build_native_stop_plan("", "work\\vm-1.control")
+    assert False
+except ValueError:
+    pass
+try:
+    build_native_stop_plan("native-vmm", "")
+    assert False
+except ValueError:
+    pass
+print("test_native_microvm_control: ok")

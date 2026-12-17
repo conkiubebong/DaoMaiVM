@@ -1,0 +1,25 @@
+from control.boot_images_windows import extract_android_boot
+from tigrfs_windows import exists, remove_file, write_file
+
+
+boot = "work\\android-boot-v3.img"
+kernel = "work\\android-boot-kernel.bin"
+ramdisk = "work\\android-boot-ramdisk.img"
+if exists(boot): remove_file(boot)
+if exists(kernel): remove_file(kernel)
+if exists(ramdisk): remove_file(ramdisk)
+header: list[int] = [0] * 4096
+magic = [65, 78, 68, 82, 79, 73, 68, 33]
+for i in range(8): header[i] = magic[i]
+header[8] = 4
+header[12] = 4
+header[40] = 3
+payload: list[int] = header + [1, 2, 3, 4] + [0] * 4092 + [9, 8, 7, 6]
+write_file(boot, payload)
+extract_android_boot(boot, kernel, ramdisk)
+assert exists(kernel)
+assert exists(ramdisk)
+remove_file(boot)
+remove_file(kernel)
+remove_file(ramdisk)
+print("test_boot_container_windows: ok")

@@ -1,0 +1,65 @@
+from control.native_microvm import build_native_microvm_plan
+from control.native_microvm_alt import build_native_microvm_alt_plan
+from control.launch import build_resolved_launch_plan
+from control.profile import PortForward, VmProfile
+
+
+profile = VmProfile("native", "Native Android", "aarch64", "virt", 1024, 2,
+                    "", "", "qcow2", "kernel/Image", "nat", "", "",
+                    [], "android", "",
+                    "images/system.img", "work/data/native.img", 4096)
+profile.network_mode = "none"
+profile.initrd_path = "images/initrd.img"
+plan = build_native_microvm_plan(profile, "native-microvm", "work/native.sock")
+assert plan.executable == "native-microvm"
+assert plan.args[0] == "run"
+assert plan.args[plan.args.index("-m") + 1] == "1024M"
+assert plan.args[plan.args.index("-c") + 1] == "2"
+assert "--block" in plan.args
+assert "path=images/system.img,root=true,ro=true" in plan.args
+assert "path=work/data/native.img" in plan.args
+assert plan.args[plan.args.index("-s") + 1] == "work/native.sock"
+assert plan.args[plan.args.index("--initrd") + 1] == "images/initrd.img"
+assert plan.args[len(plan.args) - 1] == "kernel/Image"
+profile.dtb_path = "images/vendor.dtb"
+rejected_dtb: bool = False
+try:
+    build_native_microvm_plan(profile, "native-microvm", "work/native.sock")
+except ValueError:
+    rejected_dtb = True
+assert rejected_dtb
+profile.dtb_path = ""
+profile.vendor_ramdisk_path = "images/vendor-ramdisk.img"
+rejected_vendor: bool = False
+try:
+    build_native_microvm_plan(profile, "native-microvm", "work/native.sock")
+except ValueError:
+    rejected_vendor = True
+assert rejected_vendor
+profile.vendor_ramdisk_path = ""
+profile.network_mode = "nat"
+rejected_network: bool = False
+try:
+    build_native_microvm_plan(profile, "native-microvm", "work/native.sock")
+except ValueError:
+    rejected_network = True
+assert rejected_network
+profile.network_mode = "none"
+resolved = build_resolved_launch_plan(profile, "native-microvm", "native-microvm", "kvm", "work/native.sock")
+assert resolved.args[0] == "run"
+assert "--hypervisor=kvm" in resolved.args
+resolved_whpx = build_resolved_launch_plan(profile, "native-microvm", "native-microvm", "whpx", "work/native.sock")
+assert "--hypervisor=whpx" in resolved_whpx.args
+compat = build_resolved_launch_plan(profile, "compatibility", "compatibility-backend", "tcg")
+assert compat.args[0] == "-name"
+linux = VmProfile("native-linux", "Native Linux", "x86_64", "q35", 512, 2,
+                  "", "", "raw", "images/vmlinuz", "none", "", "", [],
+                  "linux", "", "images/rootfs.img", "work/data/linux.img", 512,
+                  "raw", "images/initrd.img")
+alt = build_native_microvm_alt_plan(linux, "native-microvm-alt", "work/alt.sock")
+assert alt.args[alt.args.index("--kernel") + 1] == "images/vmlinuz"
+assert alt.args[alt.args.index("--initramfs") + 1] == "images/initrd.img"
+assert alt.args[alt.args.index("--disk") + 1] == "path=images/rootfs.img,readonly=on"
+resolved_alt = build_resolved_launch_plan(linux, "native-microvm-alt", "native-microvm-alt", "tcg", "work/alt.sock")
+assert resolved_alt.args[0] == "--memory"
+print("test_native_microvm: ok")

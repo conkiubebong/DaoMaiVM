@@ -1,0 +1,40 @@
+"""Typed console requests shared by the Manager and MCP boundaries.
+
+Preparing a request is deliberately separate from executing a client process:
+the request is validated here, while the platform adapter owns bounded process
+execution. This keeps the UI from constructing shell strings or pretending
+that opening a panel established a guest connection.
+"""
+
+from control.console import ConsolePlan, build_adb_plan, build_ssh_plan
+from control.profile import VmProfile
+
+
+class ConsoleRequest:
+    vm_id: str
+    kind: str
+    plan: ConsolePlan
+    status: str
+
+    def __init__(self, vm_id: str, kind: str, plan: ConsolePlan) -> None:
+        self.vm_id = vm_id
+        self.kind = kind
+        self.plan = plan
+        self.status = "prepared"
+
+
+def prepare_ssh_request(profile: VmProfile, user: str = "dev",
+                        command: list[str] = ["uname", "-a"]) -> ConsoleRequest:
+    if len(profile.forwards) == 0:
+        raise ValueError("VM has no SSH port forward")
+    forward = profile.forwards[0]
+    return ConsoleRequest(profile.id, "ssh",
+                          build_ssh_plan("127.0.0.1", forward.host_port,
+                                         user, command))
+
+
+def prepare_adb_request(profile: VmProfile, serial: str,
+                        command: list[str] = ["getprop", "ro.product.cpu.abi"]) -> ConsoleRequest:
+    if profile.guest != "android":
+        raise ValueError("ADB console requires an Android profile")
+    return ConsoleRequest(profile.id, "adb", build_adb_plan(serial, command))

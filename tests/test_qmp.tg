@@ -1,0 +1,47 @@
+from control.qmp import QMP_EVENT, QMP_RETURN, QmpCodec, build_qmp_command, parse_qmp_message
+
+
+def test_qmp_command_and_response() -> None:
+    line = build_qmp_command("query-status", 7)
+    assert "query-status" in line
+    assert line.endswith("\n")
+    response = parse_qmp_message('{"return":{"running":true},"id":7}')
+    assert response.kind == QMP_RETURN
+    assert response.request_id == 7
+
+
+def test_qmp_codec_keeps_partial_line() -> None:
+    codec = QmpCodec()
+    first = codec.feed('{"event":"SHUTDOWN"')
+    assert len(first) == 0
+    second = codec.feed('}\n{"return":{},"id":3}\n')
+    assert len(second) == 2
+    assert second[0].kind == QMP_EVENT
+    assert second[0].name == "SHUTDOWN"
+    assert second[1].request_id == 3
+
+
+def test_qmp_rejects_raw_command() -> None:
+    failed: bool = False
+    try:
+        build_qmp_command("human-monitor-command", 1)
+    except ValueError:
+        failed = True
+    assert failed
+
+
+def test_qmp_bounds_partial_line() -> None:
+    codec = QmpCodec(1024)
+    failed: bool = False
+    try:
+        codec.feed("x" * 1025)
+    except ValueError:
+        failed = True
+    assert failed
+
+
+test_qmp_command_and_response()
+test_qmp_codec_keeps_partial_line()
+test_qmp_rejects_raw_command()
+test_qmp_bounds_partial_line()
+print("test_qmp: ok")

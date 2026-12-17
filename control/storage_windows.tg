@@ -1,0 +1,167 @@
+"""Windows image-storage adapter.
+
+The control plane only asks for an image-tool executable and argv.  This
+adapter executes that typed argv without a shell and is used for optional
+copy-on-write overlays.  If the tool is unavailable, callers must retain the
+full-copy path instead of labeling the result COW.
+"""
+
+from proc_command import ProcCommand
+from proc_windows import ProcChild, proc_spawn
+from tigrfs_windows import create_dir_all, exists, file_size, remove_file
+from tigrfs_windows import real_path
+from control.storage import validate_mcp_clone_target
+
+
+def _parent(path: str) -> str:
+    separator: int = path.rfind("\\")
+    if separator < 0:
+        separator = path.rfind("/")
+    if separator <= 0:
+        return ""
+    return path[:separator]
+
+
+def _basename(path: str) -> str:
+    separator: int = path.rfind("\\")
+    if separator < 0:
+        separator = path.rfind("/")
+    if separator < 0:
+        return path
+    return path[separator + 1:]
+
+
+def validate_mcp_clone_target_windows(source: str, target: str) -> None:
+    """Validate lexical and canonical Windows clone confinement.
+
+    The lexical check rejects traversal and different textual parents. The
+    canonical check additionally resolves existing junctions/reparse points so
+    an MCP caller cannot make a data clone escape through an aliased folder.
+    Both parents must already exist; the runtime creates only the final data
+    file, never an untrusted parent tree.
+    """
+    validate_mcp_clone_target(source, target)
+    source_parent: str = _parent(source)
+    target_parent: str = _parent(target)
+    if source_parent == "" or target_parent == "":
+        raise ValueError("clone data paths must have an existing parent directory")
+    if not exists(source_parent) or not exists(target_parent):
+        raise ValueError("clone data parent directory does not exist")
+    source_real: str = real_path(source_parent).replace("/", "\\").lower()
+    target_real: str = real_path(target_parent).replace("/", "\\").lower()
+    if source_real != target_real:
+        raise ValueError("clone data must stay in the canonical source directory")
+
+
+def verify_cow_overlay(image_tool: str, backing_path: str,
+                       target_path: str) -> bool:
+    """Verify that the image utility reports the expected backing reference."""
+    if image_tool == "" or backing_path == "" or target_path == "":
+        return False
+    command = ProcCommand(image_tool)
+    command.add_args(["info", target_path])
+    command.limit_output(65536)
+    command.timeout(30000)
+    child: ProcChild = proc_spawn(command)
+    result = child.result()
+    if not result.started:
+        return False
+    while child.pump(50):
+        pass
+    result = child.result()
+    if result.code != 0 or result.timed_out:
+        return False
+    output: list[u8] = []
+    for byte in result.stdout:
+        output.append(u8(byte & 255))
+    text: str = output.decode_utf8()
+    return text.find("backing file") >= 0 and text.find(_basename(backing_path)) >= 0
+
+
+def create_cow_overlay(image_tool: str, backing_path: str, target_path: str,
+                       virtual_size_mb: int, backing_format: str = "raw") -> None:
+    """Create a qcow2-style external-backend overlay with a typed argv."""
+    if image_tool == "" or backing_path == "" or target_path == "":
+        raise ValueError("image overlay paths are incomplete")
+    if "," in backing_path or "," in target_path:
+        raise ValueError("image overlay paths cannot contain commas")
+    if backing_format not in ["raw", "qcow2"]:
+        raise ValueError("unsupported backing image format")
+    if virtual_size_mb < 128:
+        raise ValueError("overlay size is too small")
+    if not exists(backing_path) or file_size(backing_path) <= 0:
+        raise ValueError("backing image does not exist")
+    if exists(target_path):
+        raise ValueError("overlay target already exists")
+    parent: str = _parent(target_path)
+    if parent != "":
+        create_dir_all(parent)
+    backing_arg: str = backing_path
+    backing_parent: str = _parent(backing_path)
+    if parent != "" and backing_parent == parent:
+        # The image format resolves a relative backing path from the overlay
+        # directory, not from the application working directory.
+        backing_arg = _basename(backing_path)
+    elif len(backing_path) >= 2 and backing_path[1] == ":":
+        # Absolute Windows paths are safe for a cross-directory chain.
+        backing_arg = backing_path
+    elif backing_parent != "":
+        raise ValueError("backing path must be absolute or share overlay directory")
+    command = ProcCommand(image_tool)
+    command.add_args(["create", "-f", "qcow2", "-F", backing_format,
+                      "-b", backing_arg, target_path,
+                      str(virtual_size_mb) + "M"])
+    command.limit_output(65536)
+    command.timeout(30000)
+    child: ProcChild = proc_spawn(command)
+    result = child.result()
+    if not result.started:
+        raise ValueError("image tool did not start: " + result.error)
+    while child.pump(50):
+        pass
+    result = child.result()
+    if result.code != 0 or result.timed_out:
+        if exists(target_path):
+            remove_file(target_path)
+        if result.timed_out:
+            raise ValueError("image overlay tool timed out")
+        raise ValueError("image overlay tool failed with code " + str(result.code) +
+                         " stderr=" + str(result.stderr))
+    if not exists(target_path) or file_size(target_path) <= 0:
+        raise ValueError("image overlay tool created no target")
+    if not verify_cow_overlay(image_tool, backing_path, target_path):
+        remove_file(target_path)
+        raise ValueError("image overlay has no verified backing reference")
+
+
+def resize_cow_overlay(image_tool: str, target_path: str,
+                       current_size_mb: int, new_size_mb: int) -> None:
+    """Grow an existing COW image through the typed image-tool argv path."""
+    if image_tool == "" or target_path == "":
+        raise ValueError("image resize paths are incomplete")
+    if "," in target_path:
+        raise ValueError("image resize path cannot contain a comma")
+    if current_size_mb < 128 or new_size_mb < 128:
+        raise ValueError("image size is too small")
+    if new_size_mb < current_size_mb:
+        raise ValueError("COW resize can only grow the data disk")
+    if new_size_mb == current_size_mb:
+        return
+    if not exists(target_path) or file_size(target_path) <= 0:
+        raise ValueError("COW data disk does not exist")
+    command = ProcCommand(image_tool)
+    command.add_args(["resize", target_path, str(new_size_mb) + "M"])
+    command.limit_output(65536)
+    command.timeout(30000)
+    child: ProcChild = proc_spawn(command)
+    result = child.result()
+    if not result.started:
+        raise ValueError("image resize tool did not start: " + result.error)
+    while child.pump(50):
+        pass
+    result = child.result()
+    if result.code != 0 or result.timed_out:
+        if result.timed_out:
+            raise ValueError("image resize tool timed out")
+        raise ValueError("image resize tool failed with code " + str(result.code) +
+                         " stderr=" + str(result.stderr))

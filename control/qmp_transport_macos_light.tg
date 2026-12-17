@@ -1,0 +1,91 @@
+"""Minimal Darwin QMP action path without the general JSON value runtime."""
+
+@extern("C", dll="libSystem.B.dylib", name="socket")
+def _socket(family: i32, kind: i32, protocol: i32) -> i32: pass
+@extern("C", dll="libSystem.B.dylib", name="connect")
+def _connect(fd: i32, address: list[int], length: u32) -> i32: pass
+@extern("C", dll="libSystem.B.dylib", name="close")
+def _close(fd: i32) -> i32: pass
+@extern("C", dll="libSystem.B.dylib", name="poll")
+def _poll(fds: list[int], count: u32, timeout_ms: i32) -> i32: pass
+@extern("C", dll="libSystem.B.dylib", name="read")
+def _read(fd: i32, buffer: list[int], count: int) -> int: pass
+@extern("C", dll="libSystem.B.dylib", name="write")
+def _write(fd: i32, buffer: list[int], count: int) -> int: pass
+
+AF_UNIX = 1
+SOCK_STREAM = 1
+POLLIN = 1
+READ_WORDS = 8192
+_COMMANDS: list[str] = ["query-status", "stop", "cont", "system_powerdown", "system_reset", "query-cpus-fast", "query-memory-size-summary"]
+
+
+def _pack(data: list[u8]) -> list[int]:
+    words: list[int] = []
+    offset: int = 0
+    while offset < len(data):
+        word: int = 0
+        index: int = 0
+        while index < 8 and offset + index < len(data):
+            word = word | (int(data[offset + index]) << (index * 8))
+            index += 1
+        words.append(word)
+        offset += 8
+    if len(words) == 0: words.append(0)
+    return words
+
+
+def _unpack(words: list[int], count: int) -> list[u8]:
+    data: list[u8] = []
+    index: int = 0
+    while index < count:
+        word: int = words[index // 8]
+        data.append(u8((word >> ((index & 7) * 8)) & 255))
+        index += 1
+    return data
+
+
+def _address(path: str) -> list[int]:
+    if path == "" or path.find("\x00") >= 0: raise ValueError("QMP socket path is invalid")
+    raw: list[u8] = path.encode_utf8z()
+    if len(raw) > 104: raise ValueError("QMP socket path is too long")
+    encoded: list[u8] = [u8(1), u8(0)]
+    for byte in raw: encoded.append(byte)
+    return _pack(encoded)
+
+
+def _request(command: str, request_id: int) -> list[u8]:
+    encoded: list[u8] = ('{"execute":"' + command + '","id":' + str(request_id) + '}\n').encode_utf8z()
+    return encoded[:len(encoded) - 1]
+
+
+def _read_reply(fd: int, timeout_ms: int) -> str:
+    pollfd: list[int] = [POLLIN << 32]
+    if int(_poll(pollfd, u32(1), i32(timeout_ms))) <= 0: return ""
+    buffer: list[int] = [0] * READ_WORDS
+    count: int = int(_read(i32(fd), buffer, READ_WORDS * 8))
+    if count <= 0: return ""
+    return _unpack(buffer, count).decode_utf8()
+
+
+def qmp_action_macos_light(path: str, command: str, request_id: int) -> str:
+    if command not in _COMMANDS: return "QMP command is not allowlisted"
+    fd: int = int(_socket(i32(AF_UNIX), i32(SOCK_STREAM), i32(0)))
+    if fd < 0: return "QMP socket creation failed"
+    try:
+        address = _address(path)
+        raw_path: list[u8] = path.encode_utf8z()
+        if int(_connect(i32(fd), address, u32(2 + len(raw_path)))) != 0:
+            return "QMP socket connection failed"
+        _read_reply(fd, 1500)
+        capabilities = _request("qmp_capabilities", request_id + 1000000)
+        _write(i32(fd), _pack(capabilities), len(capabilities))
+        _read_reply(fd, 1500)
+        request = _request(command, request_id)
+        _write(i32(fd), _pack(request), len(request))
+        reply: str = _read_reply(fd, 1500)
+        if reply.find('"return"') >= 0: return "return"
+        if reply.find('"error"') >= 0: return "error"
+        return "no QMP response"
+    finally:
+        _close(i32(fd))

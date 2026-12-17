@@ -1,0 +1,18 @@
+from control.mcp_macos_protocol import handle_macos_mcp_line
+from control.mcp_macos_runtime import MacosMcpRuntime
+
+from control.backend import HostCapabilities
+from control.manager import VmManager
+from control.profile import PortForward, VmProfile
+
+profile = VmProfile("mac-mcp", "macOS MCP", "aarch64", "virt", 256, 1,
+                    "", "", "raw", "", "nat", "", "",
+                    [PortForward("tcp", "127.0.0.1", 22022, 22)], "linux", "")
+manager = VmManager()
+manager.register(profile, HostCapabilities("macos", "aarch64", False, False,
+                                           False, False, False, False, False),
+                 "linux", "iso", False)
+runtime = MacosMcpRuntime(manager, "mac-mcp", "")
+listed = handle_macos_mcp_line('{"jsonrpc":"2.0","id":1,"method":"tools/list"}', manager, runtime)
+assert listed.find("vm_ssh_exec") >= 0
+assert listed.find("vm_adb_exec") >= 0

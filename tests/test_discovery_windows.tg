@@ -1,0 +1,23 @@
+from control.discovery_windows import find_native_microvm, find_native_microvm_alt, find_program, find_compatibility_backend, has_whpx
+from tigrfs_windows import exists
+
+
+def main() -> None:
+    path = find_program("cmd.exe")
+    assert path != ""
+    assert find_program("daomaivm-program-that-does-not-exist") == ""
+    # QEMU is installed by the development bootstrap; this also verifies the
+    # standard winget location is searched when PATH is stale.
+    assert find_compatibility_backend("x86_64") != ""
+    native_path = find_native_microvm()
+    native_alt_path = find_native_microvm_alt()
+    if native_path != "": assert exists(native_path)
+    if native_alt_path != "": assert exists(native_alt_path)
+    print("test_discovery_windows: native=" + (native_path if native_path != "" else "unavailable"))
+    print("test_discovery_windows: native_alt=" + (native_alt_path if native_alt_path != "" else "unavailable"))
+accelerator_available: bool = has_whpx()
+print("test_discovery_windows: whpx=" + ("available" if accelerator_available else "unavailable"))
+print("test_discovery_windows: ok")
+
+
+main()

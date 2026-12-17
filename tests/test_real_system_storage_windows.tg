@@ -1,0 +1,16 @@
+from control.storage import VmStorageSpec, create_data_disk
+from tigrfs_windows import exists, remove_file
+
+
+system_path = "C:\\Users\\Admin\\Downloads\\SAMFW\\.COM_SM-G990E_XXV_G990EXXSIGYI3_fac\\system.img"
+if not exists(system_path):
+    system_path = "C:\\Users\\Admin\\Downloads\\SAMFW.COM_SM-G990E_XXV_G990EXXSIGYI3_fac\\system.img"
+data_path = "work\\real-aosp-system-data.img"
+if not exists(system_path):
+    print("test_real_system_storage_windows: skipped (system.img unavailable)")
+else:
+    if exists(data_path): remove_file(data_path)
+    create_data_disk(VmStorageSpec(system_path, data_path, 128))
+    assert exists(data_path)
+    remove_file(data_path)
+    print("test_real_system_storage_windows: ok")

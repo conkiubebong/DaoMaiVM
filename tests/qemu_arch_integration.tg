@@ -1,0 +1,41 @@
+from control.profile import VmProfile, build_vm_launch_plan
+from control.process_windows import WindowsProcessSession
+from control.qmp import QMP_RETURN
+from control.qmp_transport import QmpTransport
+
+
+def check_arch(arch: str, executable: str, machine: str, socket_path: str) -> None:
+    memory_mb: int = 256 if arch == "ppc64" else 128
+    profile = VmProfile("arch-" + arch, arch, arch, machine, memory_mb, 1,
+                        "", "", "raw", "", "none", socket_path, "", [])
+    plan = build_vm_launch_plan(profile, executable, "tcg")
+    session = WindowsProcessSession(profile.id)
+    has_transport: bool = False
+    try:
+        event = session.start_plan(plan, 262144)
+        assert event.kind == "running"
+        transport = QmpTransport(socket_path, 3000)
+        has_transport = True
+        messages = transport.request("query-status", 31, 3000)
+        assert len(messages) > 0
+        assert messages[len(messages) - 1].kind == QMP_RETURN
+    finally:
+        if has_transport: transport.close()
+        session.stop()
+        assert not session.started
+
+
+def main() -> None:
+    check_arch("x86", "C:/Program Files/qemu/qemu-system-i386.exe", "q35", "work/x86.qmp")
+    check_arch("aarch64", "C:/Program Files/qemu/qemu-system-aarch64.exe", "virt", "work/arm64.qmp")
+    check_arch("armv7", "C:/Program Files/qemu/qemu-system-arm.exe", "virt", "work/armv7.qmp")
+    check_arch("riscv32", "C:/Program Files/qemu/qemu-system-riscv32.exe", "virt", "work/riscv32.qmp")
+    check_arch("riscv64", "C:/Program Files/qemu/qemu-system-riscv64.exe", "virt", "work/riscv64.qmp")
+    check_arch("mips", "C:/Program Files/qemu/qemu-system-mips.exe", "malta", "work/mips.qmp")
+    check_arch("mips64", "C:/Program Files/qemu/qemu-system-mips64.exe", "malta", "work/mips64.qmp")
+    check_arch("ppc64", "C:/Program Files/qemu/qemu-system-ppc64.exe", "pseries", "work/ppc64.qmp")
+    check_arch("sparc64", "C:/Program Files/qemu/qemu-system-sparc64.exe", "sun4u", "work/sparc64.qmp")
+    print("qemu_arch_integration: ok")
+
+
+main()

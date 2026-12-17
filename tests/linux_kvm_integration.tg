@@ -1,0 +1,33 @@
+from control.process_linux import LinuxProcessSession
+from control.profile import VmProfile, build_vm_launch_plan
+from control.qmp_transport_linux_light import qmp_action_linux_light
+from tigrfs_linux import exists, remove_file
+
+socket_path = "/tmp/daomaivm-linux-kvm.qmp"
+if exists(socket_path): remove_file(socket_path)
+profile = VmProfile("linux-kvm", "Linux KVM", "x86_64", "q35", 128, 1,
+                    "", "", "raw", "", "none", socket_path, "", [])
+plan = build_vm_launch_plan(profile, "/usr/bin/qemu-system-x86_64", "kvm")
+if "-accel" not in plan.args: raise ValueError("KVM launch plan has no accelerator")
+if "kvm" not in plan.args: raise ValueError("KVM launch plan selected the wrong accelerator")
+session = LinuxProcessSession(profile.id)
+event = session.start_plan(plan, 65536)
+if event.kind != "running": raise ValueError("KVM process failed: " + event.error)
+try:
+    ready: bool = False
+    attempt: int = 0
+    while attempt < 100:
+        if exists(socket_path):
+            ready = True
+            break
+        session.pump(20)
+        attempt += 1
+    if not ready: raise ValueError("KVM QMP socket did not appear")
+    qmp_result = qmp_action_linux_light(socket_path, "query-status", 1)
+    if qmp_result != "return": raise ValueError("KVM QMP result: " + qmp_result)
+finally:
+    session.stop()
+    if exists(socket_path): remove_file(socket_path)
+if session.started: raise ValueError("KVM process was not reaped")
+if session.session.state != "stopped": raise ValueError("KVM state: " + session.session.state)
+print("linux_kvm_integration: ok")

@@ -1,0 +1,32 @@
+"""Target-neutral, non-mutating storage plan exposed to MCP."""
+
+from control.profile import VmProfile, validate_profile
+
+MAX_DATA_SIZE_MB: int = 1048576
+
+
+class VmStoragePlan:
+    system_image_path: str
+    data_path: str
+    data_size_mb: int
+    data_format: str
+
+    def __init__(self, system_image_path: str, data_path: str,
+                 data_size_mb: int, data_format: str) -> None:
+        self.system_image_path = system_image_path
+        self.data_path = data_path
+        self.data_size_mb = data_size_mb
+        self.data_format = data_format
+
+
+def build_storage_plan(profile: VmProfile, requested_size_mb: int = 0) -> VmStoragePlan:
+    validate_profile(profile)
+    if profile.system_image_path == "":
+        raise ValueError("VM has no shared system image")
+    if profile.data_path == "":
+        raise ValueError("VM has no private data path")
+    size: int = requested_size_mb if requested_size_mb > 0 else profile.data_size_mb
+    if size < 128 or size > MAX_DATA_SIZE_MB:
+        raise ValueError("data size is outside the supported range")
+    return VmStoragePlan(profile.system_image_path, profile.data_path,
+                         size, profile.data_format)

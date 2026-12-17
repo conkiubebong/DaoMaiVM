@@ -1,0 +1,17 @@
+from android_adb_transport_windows import run_adb_shell
+
+
+def main() -> None:
+    bad_serial = run_adb_shell("", "getprop")
+    assert not bad_serial.started
+    assert bad_serial.error == "ADB serial is invalid"
+    bad_command = run_adb_shell("emulator-5554", "")
+    assert not bad_command.started
+    assert bad_command.error == "ADB command is invalid"
+    bad_nul = run_adb_shell("emulator-5554", "get\0prop")
+    assert not bad_nul.started
+    assert bad_nul.error == "ADB command is invalid"
+    print("test_adb_transport_windows: ok")
+
+
+main()

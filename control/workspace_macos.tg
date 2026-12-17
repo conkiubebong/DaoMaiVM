@@ -1,0 +1,235 @@
+"""Small Darwin filesystem reader for the portable DaoMaiVM workspace."""
+
+import mem
+from control.profile import PortForward, VmProfile, validate_profile
+from control.workspace import encode_profiles
+
+WORKSPACE_MAX_BYTES: int = 1048576
+_O_WRONLY: int = 1
+_O_CREAT: int = 512
+_O_TRUNC: int = 1024
+_MODE_USER_RW: int = 384
+
+@extern("C", dll="libSystem.B.dylib", name="open")
+def _open(path: int, flags: i32, mode: u32) -> i32: pass
+@extern("C", dll="libSystem.B.dylib", name="read")
+def _read(fd: i32, buffer: list[int], count: int) -> int: pass
+@extern("C", dll="libSystem.B.dylib", name="write")
+def _write(fd: i32, buffer: list[int], count: int) -> int: pass
+@extern("C", dll="libSystem.B.dylib", name="close")
+def _close(fd: i32) -> i32: pass
+@extern("C", dll="libSystem.B.dylib", name="fsync")
+def _fsync(fd: i32) -> i32: pass
+@extern("C", dll="libSystem.B.dylib", name="rename")
+def _rename(source: int, target: int) -> i32: pass
+@extern("C", dll="libSystem.B.dylib", name="unlink")
+def _unlink(path: int) -> i32: pass
+@extern("C", dll="libSystem.B.dylib", name="malloc")
+def _malloc(size: int) -> int: pass
+@extern("C", dll="libSystem.B.dylib", name="free")
+def _free(block: int) -> None: pass
+@extern("C", dll="libSystem.B.dylib", name="memcpy")
+def _memcpy(destination: int, source: int, size: int) -> int: pass
+
+
+def _cstring(value: str) -> int:
+    data: list[u8] = value.encode_utf8z()
+    words: list[int] = []
+    offset: int = 0
+    while offset < len(data):
+        word: int = 0
+        index: int = 0
+        while index < 8 and offset + index < len(data):
+            word = word | (int(data[offset + index]) << (index * 8))
+            index += 1
+        words.append(word)
+        offset += 8
+    block: int = _malloc(len(words) * 8)
+    if block != 0: _memcpy(block, mem.address_of(words), len(words) * 8)
+    return block
+
+
+def read_text_macos(path: str) -> str:
+    if path == "": return ""
+    name: int = _cstring(path)
+    if name == 0: raise ValueError("workspace path allocation failed")
+    fd: int = int(_open(name, i32(0), u32(0)))
+    _free(name)
+    if fd < 0: raise ValueError("workspace open failed")
+    data: list[u8] = []
+    total: int = 0
+    buffer: list[int] = [0] * 4096
+    while total < WORKSPACE_MAX_BYTES:
+        remaining: int = WORKSPACE_MAX_BYTES - total
+        count: int = 4096 if remaining > 4096 else remaining
+        got: int = int(_read(i32(fd), buffer, count))
+        if got < 0:
+            _close(i32(fd))
+            raise ValueError("workspace read failed")
+        if got == 0: break
+        index: int = 0
+        while index < got:
+            data.append(u8(buffer[index] & 255))
+            index += 1
+        total += got
+    _close(i32(fd))
+    if total >= WORKSPACE_MAX_BYTES:
+        raise ValueError("workspace is too large")
+    return data.decode_utf8()
+
+
+def _pack_bytes(data: list[u8]) -> list[int]:
+    words: list[int] = []
+    offset: int = 0
+    while offset < len(data):
+        word: int = 0
+        index: int = 0
+        while index < 8 and offset + index < len(data):
+            word = word | (int(data[offset + index]) << (index * 8))
+            index += 1
+        words.append(word)
+        offset += 8
+    if len(words) == 0: words.append(0)
+    return words
+
+
+def _write_text_atomic_macos(path: str, text: str) -> None:
+    if path == "": raise ValueError("workspace path is empty")
+    encoded: list[u8] = text.encode_utf8z()
+    data: list[u8] = encoded[:len(encoded) - 1]
+    if len(data) >= WORKSPACE_MAX_BYTES: raise ValueError("workspace is too large")
+    temporary: str = path + ".tmp"
+    temporary_name: int = _cstring(temporary)
+    target_name: int = _cstring(path)
+    if temporary_name == 0 or target_name == 0:
+        if temporary_name != 0: _free(temporary_name)
+        if target_name != 0: _free(target_name)
+        raise ValueError("workspace path allocation failed")
+    _unlink(temporary_name)
+    fd: int = int(_open(temporary_name, i32(_O_WRONLY | _O_CREAT | _O_TRUNC), u32(_MODE_USER_RW)))
+    if fd < 0:
+        _free(temporary_name)
+        _free(target_name)
+        raise ValueError("workspace temporary open failed")
+    written: int = 0
+    while written < len(data):
+        words: list[int] = _pack_bytes(data[written:])
+        count: int = int(_write(i32(fd), words, len(data) - written))
+        if count <= 0:
+            _close(i32(fd))
+            _unlink(temporary_name)
+            _free(temporary_name)
+            _free(target_name)
+            raise ValueError("workspace write failed")
+        written += count
+    if int(_fsync(i32(fd))) != 0:
+        _close(i32(fd))
+        _unlink(temporary_name)
+        _free(temporary_name)
+        _free(target_name)
+        raise ValueError("workspace fsync failed")
+    _close(i32(fd))
+    if int(_rename(temporary_name, target_name)) != 0:
+        _unlink(temporary_name)
+        _free(temporary_name)
+        _free(target_name)
+        raise ValueError("workspace atomic rename failed")
+    _free(temporary_name)
+    _free(target_name)
+
+
+def save_workspace_macos(path: str, profiles: list[VmProfile]) -> None:
+    """Persist profiles with same-directory atomic replacement and backup."""
+    encoded: str = encode_profiles(profiles)
+    try:
+        previous: str = read_text_macos(path)
+        if previous != "": _write_text_atomic_macos(path + ".bak", previous)
+    except Exception:
+        pass
+    _write_text_atomic_macos(path, encoded)
+
+
+def load_workspace_macos(path: str) -> list[VmProfile]:
+    if path == "": return []
+    try:
+        return _decode_profiles(read_text_macos(path))
+    except Exception:
+        return []
+
+
+def _value(source: str, key: str) -> str:
+    marker: str = '"' + key + '"'
+    start: int = source.find(marker)
+    if start < 0: return ""
+    colon: int = source.find(":", start + len(marker))
+    if colon < 0: return ""
+    pos: int = colon + 1
+    while pos < len(source) and (source[pos] == ' ' or source[pos] == '\t'): pos += 1
+    if pos >= len(source): return ""
+    if source[pos] == '"':
+        end: int = pos + 1
+        while end < len(source):
+            if source[end] == '"' and source[end - 1] != '\\': return source[pos + 1:end]
+            end += 1
+        return ""
+    end = pos
+    while end < len(source) and source[end] != ',' and source[end] != '}' and source[end] != ']': end += 1
+    return source[pos:end]
+
+
+def _default(value: str, fallback: str) -> str:
+    if value == "": return fallback
+    return value
+
+
+def _objects(source: str) -> list[str]:
+    objects: list[str] = []
+    depth: int = 0
+    start: int = -1
+    index: int = 0
+    while index < len(source):
+        if source[index] == '{':
+            if depth == 0: start = index
+            depth += 1
+        elif source[index] == '}':
+            depth -= 1
+            if depth == 0 and start >= 0:
+                objects.append(source[start:index + 1])
+                start = -1
+        index += 1
+    return objects
+
+
+def _forward_values(source: str) -> list[PortForward]:
+    values: list[PortForward] = []
+    marker: int = source.find('"forwards":[')
+    if marker < 0: return values
+    end: int = source.find(']', marker)
+    if end < 0: return values
+    for raw in _objects(source[marker:end]):
+        values.append(PortForward(_value(raw, "protocol"), _value(raw, "host_address"),
+                                  int(_value(raw, "host_port")), int(_value(raw, "guest_port"))))
+    return values
+
+
+def _decode_profiles(source: str) -> list[VmProfile]:
+    if len(source) > WORKSPACE_MAX_BYTES: raise ValueError("workspace is too large")
+    profiles: list[VmProfile] = []
+    for raw in _objects(source):
+        profile = VmProfile(_value(raw, "id"), _value(raw, "name"), _value(raw, "arch"),
+                            _value(raw, "machine"), int(_value(raw, "memory_mb")),
+                            int(_value(raw, "cpus")), _value(raw, "iso_path"),
+                            _value(raw, "disk_path"), _value(raw, "disk_format"),
+                            _value(raw, "firmware_path"), _value(raw, "network_mode"),
+                            _value(raw, "qmp_path"), _value(raw, "serial_path"),
+                            _forward_values(raw), _default(_value(raw, "guest"), "linux"),
+                            _value(raw, "network_interface"), _value(raw, "system_image_path"),
+                            _value(raw, "data_path"), int(_default(_value(raw, "data_size_mb"), "0")),
+                            _default(_value(raw, "data_format"),
+                                     _default(_value(raw, "disk_format"), "raw")),
+                            _value(raw, "initrd_path"),
+                            _value(raw, "vendor_ramdisk_path"),
+                            _value(raw, "dtb_path"))
+        validate_profile(profile)
+        profiles.append(profile)
+    return profiles

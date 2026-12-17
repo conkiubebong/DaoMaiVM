@@ -1,0 +1,31 @@
+"""Small bounded Windows UI settings for the selected VM data folder."""
+
+from tigrfs_windows import copy_file, exists, read_text, utf8_bytes, write_atomic
+
+
+DATA_ROOT_MAX_BYTES: int = 4096
+
+
+def _validate_root(value: str) -> str:
+    root: str = value.strip()
+    if root == "":
+        raise ValueError("data root must not be empty")
+    if len(root) > DATA_ROOT_MAX_BYTES:
+        raise ValueError("data root is too long")
+    if "\0" in root or "," in root:
+        raise ValueError("data root contains an invalid character")
+    return root
+
+
+def load_data_root(path: str, fallback: str) -> str:
+    try:
+        return _validate_root(read_text(path))
+    except Exception:
+        return fallback
+
+
+def save_data_root(path: str, value: str) -> None:
+    root: str = _validate_root(value)
+    if exists(path):
+        copy_file(path, path + ".bak")
+    write_atomic(path, utf8_bytes(root + "\n"))

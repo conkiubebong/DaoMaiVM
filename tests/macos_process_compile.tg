@@ -1,0 +1,14 @@
+from control.profile import VmLaunchPlan
+from control.process_macos import MacosProcessSession
+
+
+def main() -> None:
+    plan = VmLaunchPlan("/usr/bin/true", [])
+    session = MacosProcessSession("macos-compile-probe")
+    event = session.start_plan(plan, 65536)
+    assert event.kind == "running"
+    assert session.session.state == "running"
+    print("macos_process_compile: ok")
+
+
+main()

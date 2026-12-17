@@ -1,0 +1,38 @@
+from control.boot_images_windows import extract_vendor_boot_v3, merge_android_ramdisks
+from tigrfs_windows import exists, remove_file, write_file
+
+
+source = "work\\vendor-boot-v3.img"
+ramdisk = "work\\vendor-ramdisk.img"
+dtb = "work\\vendor.dtb"
+generic = "work\\generic-ramdisk.img"
+merged = "work\\merged-ramdisk.img"
+if exists(source): remove_file(source)
+if exists(ramdisk): remove_file(ramdisk)
+if exists(dtb): remove_file(dtb)
+if exists(generic): remove_file(generic)
+if exists(merged): remove_file(merged)
+header: list[int] = [0] * 4096
+magic = [86, 78, 68, 82, 66, 79, 79, 84]
+for i in range(8): header[i] = magic[i]
+header[8] = 3
+header[12] = 0
+header[13] = 16
+header[24] = 4
+header[2096] = 0
+header[2097] = 16
+header[2100] = 4
+payload: list[int] = header + [1, 2, 3, 4] + [0] * 4092 + [9, 8, 7, 6]
+write_file(source, payload)
+extract_vendor_boot_v3(source, ramdisk, dtb)
+assert exists(ramdisk)
+assert exists(dtb)
+write_file(generic, [5, 6])
+merge_android_ramdisks(ramdisk, generic, merged)
+assert exists(merged)
+remove_file(source)
+remove_file(ramdisk)
+remove_file(dtb)
+remove_file(generic)
+remove_file(merged)
+print("test_vendor_boot_windows: ok")

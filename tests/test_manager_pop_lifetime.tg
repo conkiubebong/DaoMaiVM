@@ -1,0 +1,10 @@
+from control.profile import VmProfile
+
+items: list[VmProfile] = []
+i: int = 0
+while i < 1000:
+    items.append(VmProfile("pop-" + str(i), "Pop " + str(i), "x86_64", "q35", 128, 1,
+                           "", "", "raw", "", "none", "", "", []))
+    items.pop()
+    i += 1
+print("test_manager_pop_lifetime: ok")

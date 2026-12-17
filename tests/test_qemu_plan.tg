@@ -1,0 +1,119 @@
+from control.ports import first_free_port, release_port
+from control.profile import PortForward, VmProfile, build_vm_launch_plan
+
+
+def test_port_allocator() -> None:
+    assert first_free_port([22022, 22023], 22022) == 22024
+    assert first_free_port([], 15555) == 15555
+    used: list[int] = [22022, 22023]
+    release_port(used, 22022)
+    assert used[0] == 22023
+
+
+def test_qemu_plan_is_argv() -> None:
+    profile = VmProfile(
+        "linux-dev", "Linux dev", "x86_64", "q35", 2048, 2,
+        "images/linux.iso", "instances/linux.qcow2", "qcow2", "",
+        "nat", "control/linux.qmp", "control/linux.serial",
+        [PortForward("tcp", "127.0.0.1", 22022, 22),
+         PortForward("tcp", "127.0.0.1", 18080, 8080)])
+    plan = build_vm_launch_plan(profile, "qemu-system-x86_64", "tcg")
+    assert plan.executable == "qemu-system-x86_64"
+    assert plan.args[0] == "-name"
+    assert "-nodefaults" in plan.args
+    assert "-accel" in plan.args
+    assert "hostfwd=tcp:127.0.0.1:22022-:22" in plan.args[plan.args.index("-nic") + 1]
+    assert "hostfwd=tcp:127.0.0.1:18080-:8080" in plan.args[plan.args.index("-nic") + 1]
+    assert "-qmp" in plan.args
+    assert "-serial" in plan.args
+
+
+def test_none_network() -> None:
+    profile = VmProfile(
+        "isolated", "Isolated", "aarch64", "virt", 512, 1, "", "", "raw", "",
+        "none", "", "", [])
+    plan = build_vm_launch_plan(profile, "qemu-system-aarch64", "")
+    assert plan.args[plan.args.index("-nic") + 1] == "none"
+
+
+def test_lan_network() -> None:
+    profile = VmProfile(
+        "lan", "LAN", "x86_64", "q35", 512, 1, "", "", "raw", "",
+        "lan", "", "", [], "linux", "default")
+    plan = build_vm_launch_plan(profile, "compatibility-backend", "")
+    assert plan.args[plan.args.index("-nic") + 1] == "bridge,br=default,model=virtio-net-pci"
+
+
+def test_android_armv7_profile() -> None:
+    profile = VmProfile(
+        "android-armv7", "Android ARMv7", "armv7", "virt", 512, 1, "", "", "raw", "",
+        "nat", "", "", [PortForward("tcp", "127.0.0.1", 22030, 22)], "android")
+    plan = build_vm_launch_plan(profile, "compatibility-backend", "tcg")
+    assert plan.executable == "compatibility-backend"
+    assert "hostfwd=tcp:127.0.0.1:22030-:22" in plan.args[plan.args.index("-nic") + 1]
+
+
+def test_android_kernel_profile() -> None:
+    profile = VmProfile(
+        "android-kernel", "Android kernel", "aarch64", "virt", 512, 1,
+        "", "", "raw", "images/Image", "none", "work/kernel.qmp", "",
+        [], "android", "", "images/system.img", "data/kernel.img", 512, "raw")
+    plan = build_vm_launch_plan(profile, "compatibility-backend", "tcg")
+    assert "-kernel" in plan.args
+    assert "-bios" not in plan.args
+
+
+def test_android_vendor_dtb_profile() -> None:
+    profile = VmProfile(
+        "android-vendor", "Android vendor", "aarch64", "virt", 512, 1,
+        "", "", "raw", "images/Image", "none", "", "", [],
+        "android", "", "images/system.img", "data/vendor.img", 512, "raw",
+        "images/merged-ramdisk.img", "images/vendor-ramdisk.img", "images/vendor.dtb")
+    plan = build_vm_launch_plan(profile, "compatibility-backend", "tcg")
+    assert plan.args[plan.args.index("-dtb") + 1] == "images/vendor.dtb"
+
+
+def test_small_architecture_profiles() -> None:
+    for arch in ["x86", "armv6", "riscv32", "mips", "mips64", "ppc64", "sparc64"]:
+        profile = VmProfile("arch-" + arch, arch, arch, "virt", 256, 1, "", "", "raw", "", "none", "", "", [])
+        plan = build_vm_launch_plan(profile, "backend", "tcg")
+        assert plan.executable == "backend"
+
+
+def test_architecture_aliases() -> None:
+    assert VmProfile("x64", "x64", "x64", "q35", 256, 1, "", "", "raw", "", "none", "", "", []).arch == "x86_64"
+    assert VmProfile("v8", "v8", "armv8", "virt", 256, 1, "", "", "raw", "", "none", "", "", []).arch == "aarch64"
+    assert VmProfile("v7", "v7", "arm64-v7", "virt", 256, 1, "", "", "raw", "", "none", "", "", []).arch == "armv7"
+
+
+def test_invalid_profile() -> None:
+    profile = VmProfile(
+        "bad", "Bad", "x86_64", "q35", 64, 1, "", "", "raw", "",
+        "nat", "", "", [])
+    failed: bool = False
+    try:
+        build_vm_launch_plan(profile, "qemu-system-x86_64", "tcg")
+    except ValueError:
+        failed = True
+    assert failed
+    unsafe = VmProfile("bad/../../socket", "Bad path id", "x86_64", "q35",
+                       256, 1, "", "", "raw", "", "none", "", "", [])
+    failed_id: bool = False
+    try:
+        build_vm_launch_plan(unsafe, "backend", "tcg")
+    except ValueError as error:
+        failed_id = str(error).find("unsafe filename") >= 0
+    assert failed_id
+
+
+test_port_allocator()
+test_qemu_plan_is_argv()
+test_none_network()
+test_lan_network()
+test_android_armv7_profile()
+test_android_kernel_profile()
+test_android_vendor_dtb_profile()
+test_small_architecture_profiles()
+test_architecture_aliases()
+test_invalid_profile()
+print("test_qemu_plan: ok")

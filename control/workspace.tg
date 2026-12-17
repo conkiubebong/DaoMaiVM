@@ -1,0 +1,115 @@
+"""Portable bounded serialization for stopped VM workspace profiles."""
+
+from tigr_json import parse_array, parse_object
+from control.profile import PortForward, VmProfile, validate_profile
+
+
+WORKSPACE_MAX_BYTES: int = 1048576
+
+
+def _json_text(value: str) -> str:
+    out: list[str] = ['"']
+    for char in value:
+        code: int = ord(char)
+        if char == '"':
+            out.append('\\"')
+        elif char == '\\':
+            out.append('\\\\')
+        elif char == '\n':
+            out.append('\\n')
+        elif char == '\r':
+            out.append('\\r')
+        elif char == '\t':
+            out.append('\\t')
+        elif code < 32:
+            out.append('\\u00' + "0123456789abcdef"[(code >> 4) & 15] + "0123456789abcdef"[code & 15])
+        else:
+            out.append(char)
+    out.append('"')
+    return "".join(out)
+
+
+def _profile_json(profile: VmProfile) -> str:
+    forwards: list[str] = []
+    for forward in profile.forwards:
+        forwards.append('{"protocol":' + _json_text(forward.protocol) +
+                        ',"host_address":' + _json_text(forward.host_address) +
+                        ',"host_port":' + str(forward.host_port) +
+                        ',"guest_port":' + str(forward.guest_port) + '}')
+    return ('{"id":' + _json_text(profile.id) +
+            ',"name":' + _json_text(profile.name) +
+            ',"guest":' + _json_text(profile.guest) +
+            ',"arch":' + _json_text(profile.arch) +
+            ',"machine":' + _json_text(profile.machine) +
+            ',"memory_mb":' + str(profile.memory_mb) +
+            ',"cpus":' + str(profile.cpus) +
+            ',"iso_path":' + _json_text(profile.iso_path) +
+            ',"disk_path":' + _json_text(profile.disk_path) +
+            ',"system_image_path":' + _json_text(profile.system_image_path) +
+            ',"data_path":' + _json_text(profile.data_path) +
+            ',"data_size_mb":' + str(profile.data_size_mb) +
+            ',"data_format":' + _json_text(profile.data_format) +
+            ',"initrd_path":' + _json_text(profile.initrd_path) +
+            ',"vendor_ramdisk_path":' + _json_text(profile.vendor_ramdisk_path) +
+            ',"dtb_path":' + _json_text(profile.dtb_path) +
+            ',"disk_format":' + _json_text(profile.disk_format) +
+            ',"firmware_path":' + _json_text(profile.firmware_path) +
+            ',"network_mode":' + _json_text(profile.network_mode) +
+            ',"network_interface":' + _json_text(profile.network_interface) +
+            ',"qmp_path":' + _json_text(profile.qmp_path) +
+            ',"serial_path":' + _json_text(profile.serial_path) +
+            ',"forwards":[' + ",".join(forwards) + ']}')
+
+
+def encode_profiles(profiles: list[VmProfile]) -> str:
+    """Encode profiles with a hard byte bound before they reach the filesystem."""
+    output: str = '[' + ",".join([_profile_json(profile) for profile in profiles]) + ']'
+    if len(output) > WORKSPACE_MAX_BYTES:
+        raise ValueError("workspace is too large")
+    return output
+
+
+def _profile_from_json(source: str) -> VmProfile:
+    obj = parse_object(source, WORKSPACE_MAX_BYTES, 32)
+    if obj.error_code != 0:
+        raise ValueError("invalid workspace profile")
+    forward_values = parse_array(obj.raw("forwards", "[]"), WORKSPACE_MAX_BYTES, 8)
+    if forward_values.error_code != 0:
+        raise ValueError("invalid workspace forwards")
+    forwards: list[PortForward] = []
+    for raw in forward_values.values:
+        item = parse_object(raw, WORKSPACE_MAX_BYTES, 8)
+        if item.error_code != 0:
+            raise ValueError("invalid workspace forward")
+        forwards.append(PortForward(item.text("protocol", ""), item.text("host_address", ""),
+                                    item.integer("host_port", -1), item.integer("guest_port", -1)))
+    profile = VmProfile(obj.text("id", ""), obj.text("name", ""), obj.text("arch", ""),
+                        obj.text("machine", ""), obj.integer("memory_mb", 0), obj.integer("cpus", 0),
+                        obj.text("iso_path", ""), obj.text("disk_path", ""), obj.text("disk_format", ""),
+                        obj.text("firmware_path", ""), obj.text("network_mode", ""),
+                        obj.text("qmp_path", ""), obj.text("serial_path", ""), forwards,
+                        obj.text("guest", "linux"), obj.text("network_interface", ""),
+                        obj.text("system_image_path", ""), obj.text("data_path", ""),
+                        obj.integer("data_size_mb", 0),
+                        obj.text("data_format", obj.text("disk_format", "raw")),
+                        obj.text("initrd_path", ""),
+                        obj.text("vendor_ramdisk_path", ""),
+                        obj.text("dtb_path", ""))
+    validate_profile(profile)
+    return profile
+
+
+def decode_profiles(source: str) -> list[VmProfile]:
+    if len(source) > WORKSPACE_MAX_BYTES:
+        raise ValueError("workspace is too large")
+    array = parse_array(source, WORKSPACE_MAX_BYTES, 32)
+    if array.error_code != 0:
+        raise ValueError("invalid workspace")
+    profiles: list[VmProfile] = []
+    for raw in array.values:
+        profile = _profile_from_json(raw)
+        for existing in profiles:
+            if existing.id == profile.id:
+                raise ValueError("duplicate workspace VM id")
+        profiles.append(profile)
+    return profiles

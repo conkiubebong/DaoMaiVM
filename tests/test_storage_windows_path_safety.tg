@@ -1,0 +1,25 @@
+from control.storage_windows import validate_mcp_clone_target_windows
+from tigrfs_windows import create_dir_all, exists, remove_dir, remove_file, write_file
+
+
+root = "work\\path-safety"
+source_parent = root + "\\source"
+alias_parent = root + "\\alias"
+outside_parent = root + "\\outside"
+source = source_parent + "\\data.img"
+target = alias_parent + "\\clone.img"
+create_dir_all(source_parent)
+create_dir_all(alias_parent)
+write_file(source, [1, 2, 3, 4])
+failed: bool = False
+try:
+    validate_mcp_clone_target_windows(source, target)
+except ValueError as error:
+    failed = True
+assert failed
+if exists(source): remove_file(source)
+if exists(alias_parent): remove_dir(alias_parent)
+if exists(source_parent): remove_dir(source_parent)
+if exists(outside_parent): remove_dir(outside_parent)
+if exists(root): remove_dir(root)
+print("test_storage_windows_path_safety: ok")

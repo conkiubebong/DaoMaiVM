@@ -1,0 +1,20 @@
+from control.backend import BackendResolution, HostCapabilities
+from control.manager import VmManager
+from control.macos_runtime_start_light import _plan
+from control.profile import PortForward, VmProfile
+
+
+profile = VmProfile("mac-start", "macOS start", "aarch64", "virt", 256, 1,
+                    "", "", "raw", "", "nat", "work/mac-start.qmp", "",
+                    [PortForward("tcp", "127.0.0.1", 22022, 22)], "linux", "")
+manager = VmManager()
+manager.register(profile, HostCapabilities("macos", "aarch64", False, False,
+                                           False, False, False, False, False),
+                 "linux", "iso", False)
+record = manager.records[0]
+record.resolution = BackendResolution("compatibility", "tcg", "test", True)
+plan = _plan(record, "/usr/local/bin/backend")
+assert plan.executable == "/usr/local/bin/backend"
+assert plan.args.index("-qmp") >= 0
+assert plan.args[plan.args.index("-nic") + 1].find("hostfwd=tcp:127.0.0.1:22022-:22") >= 0
+print("macos_start_plan_compile: ok")

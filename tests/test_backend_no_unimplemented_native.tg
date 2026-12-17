@@ -1,0 +1,14 @@
+from control.backend import HostCapabilities, resolve_backend
+
+host = HostCapabilities("macos", "aarch64", False, False, True, True,
+                        False, False, True)
+choice = resolve_backend("linux", "aarch64", "kernel-rootfs", host, False)
+assert choice.backend == "compatibility"
+assert choice.acceleration == "hvf"
+assert choice.supported
+windows_native = HostCapabilities("windows", "x86_64", True, False, True, False,
+                                  False, True, False)
+native_choice = resolve_backend("linux", "x86_64", "kernel-rootfs", windows_native, False)
+assert native_choice.backend == "native-microvm"
+assert native_choice.acceleration == "whpx"
+print("test_backend_no_unimplemented_native: ok")

@@ -1,0 +1,34 @@
+from control.discovery_windows import find_image_tool
+from control.storage import VmStorageSpec, create_data_disk
+from control.storage_windows import create_cow_overlay, resize_cow_overlay, verify_cow_overlay
+from tigrfs_windows import exists, file_size, remove_dir, remove_file
+
+
+tool = find_image_tool()
+if tool == "":
+    print("test_storage_windows_cow: skipped (image tool unavailable)")
+else:
+    base = "work\\cow-unit\\base.img"
+    overlay = "work\\cow-unit\\overlay.qcow2"
+    try:
+        if exists(base): remove_file(base)
+        if exists(overlay): remove_file(overlay)
+        create_data_disk(VmStorageSpec("work\\cow-unit\\system.img", base, 128))
+        create_cow_overlay(tool, base, overlay, 256, "raw")
+        assert exists(overlay)
+        assert verify_cow_overlay(tool, base, overlay)
+        assert file_size(overlay) > 0
+        assert file_size(overlay) < file_size(base)
+        resize_cow_overlay(tool, overlay, 256, 384)
+        assert verify_cow_overlay(tool, base, overlay)
+        failed_shrink: bool = False
+        try:
+            resize_cow_overlay(tool, overlay, 384, 256)
+        except ValueError:
+            failed_shrink = True
+        assert failed_shrink
+    finally:
+        if exists(base): remove_file(base)
+        if exists(overlay): remove_file(overlay)
+        if exists("work\\cow-unit"): remove_dir("work\\cow-unit")
+    print("test_storage_windows_cow: ok")

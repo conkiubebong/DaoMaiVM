@@ -1,0 +1,103 @@
+"""Backend capability resolution shared by UI, CLI and MCP."""
+
+
+class HostCapabilities:
+    os_name: str
+    arch: str
+    has_native_microvm: bool
+    has_native_microvm_alt: bool
+    has_compatibility_backend: bool
+    has_apple_virtualization: bool
+    has_kvm: bool
+    has_whpx: bool
+    has_hvf: bool
+
+    def __init__(self, os_name: str, arch: str, has_native_microvm: bool,
+                 has_native_microvm_alt: bool, has_compatibility_backend: bool,
+                 has_apple_virtualization: bool, has_kvm: bool,
+                 has_whpx: bool, has_hvf: bool) -> None:
+        self.os_name = os_name
+        self.arch = arch
+        self.has_native_microvm = has_native_microvm
+        self.has_native_microvm_alt = has_native_microvm_alt
+        self.has_compatibility_backend = has_compatibility_backend
+        self.has_apple_virtualization = has_apple_virtualization
+        self.has_kvm = has_kvm
+        self.has_whpx = has_whpx
+        self.has_hvf = has_hvf
+
+
+class BackendResolution:
+    backend: str
+    acceleration: str
+    reason: str
+    supported: bool
+
+    def __init__(self, backend: str, acceleration: str,
+                 reason: str, supported: bool) -> None:
+        self.backend = backend
+        self.acceleration = acceleration
+        self.reason = reason
+        self.supported = supported
+
+
+def _compatibility_acceleration(host: HostCapabilities, guest_arch: str) -> str:
+    if host.arch != guest_arch:
+        return "tcg"
+    if host.os_name == "linux" and host.has_kvm:
+        return "kvm"
+    if host.os_name == "windows" and host.has_whpx:
+        return "whpx"
+    if host.os_name == "macos" and host.has_hvf:
+        return "hvf"
+    return "tcg"
+
+
+def _native_acceleration(host: HostCapabilities) -> str:
+    """Select only an accelerator supported by the native host adapter."""
+    if host.os_name == "linux" and host.has_kvm:
+        return "kvm"
+    if host.os_name == "windows" and host.has_whpx:
+        return "whpx"
+    return "tcg"
+
+
+def resolve_backend(guest: str, guest_arch: str, image_kind: str,
+                    host: HostCapabilities, needs_display: bool,
+                    network_mode: str = "none",
+                    native_boot_artifacts_supported: bool = True) -> BackendResolution:
+    """Choose a backend without hiding emulation or unsupported capability.
+
+    ``kernel-rootfs`` is the deliberately narrow image kind accepted by the
+    microVM backends.  ISO/desktop profiles fall through to the compatibility
+    backend unless a
+    native platform backend explicitly owns them.
+    """
+    if guest == "macos" and image_kind == "ipsw":
+        return BackendResolution("", "",
+                                "macOS IPSW requires a native Apple Silicon guest backend; import is supported but start is not available on this host",
+                                False)
+    # A capability probe alone is not enough to advertise host-native. The
+    # typed helper boundary exists, but resolver promotion still waits for a
+    # real macOS start/stop/network smoke. A macOS host with compatibility
+    # support receives the explicit hvf acceleration choice below.
+    if (not needs_display and network_mode == "none" and host.has_native_microvm and
+            native_boot_artifacts_supported and
+            guest in ["android", "linux"] and
+            image_kind == "kernel-rootfs"):
+        acceleration: str = _native_acceleration(host)
+        return BackendResolution("native-microvm", acceleration,
+                                "virtio-first headless Android/Linux profile", True)
+    if (not needs_display and network_mode == "none" and host.has_native_microvm_alt and
+            native_boot_artifacts_supported and
+            guest == "linux" and image_kind in ["kernel-rootfs", "raw"]):
+        acceleration = _native_acceleration(host)
+        return BackendResolution("native-microvm-alt", acceleration,
+                                "virtio-first microVM profile", True)
+    if host.has_compatibility_backend:
+        acceleration = _compatibility_acceleration(host, guest_arch)
+        reason: str = "compatibility backend for ISO/IMG and legacy devices"
+        if acceleration == "tcg" and host.arch != guest_arch:
+            reason = "cross-architecture guest requires software emulation"
+        return BackendResolution("compatibility", acceleration, reason, True)
+    return BackendResolution("", "", "no compatible backend is available", False)

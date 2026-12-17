@@ -1,0 +1,26 @@
+from control.profile import VmProfile, build_vm_launch_plan
+from control.process_windows import WindowsProcessSession
+from control.qmp import QMP_RETURN
+from control.qmp_transport import QmpTransport
+
+
+def main() -> None:
+    profile = VmProfile(
+        "alpine-integration", "Alpine integration", "x86_64", "q35", 256, 1,
+        "work/alpine-virt-3.25.1-x86_64.iso", "", "raw", "", "none",
+        "work/alpine-profile.qmp", "work/alpine-profile.serial", [])
+    plan = build_vm_launch_plan(profile, "C:/Program Files/qemu/qemu-system-x86_64.exe", "tcg")
+    session = WindowsProcessSession(profile.id)
+    event = session.start_plan(plan, 1048576)
+    assert event.kind == "running"
+    transport = QmpTransport(profile.qmp_path, 3000)
+    messages = transport.request("query-status", 21, 3000)
+    assert len(messages) > 0
+    assert messages[len(messages) - 1].kind == QMP_RETURN
+    transport.close()
+    session.stop()
+    assert not session.started
+    print("qemu_profile_integration: ok")
+
+
+main()

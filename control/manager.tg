@@ -1,0 +1,137 @@
+"""Typed VM registry shared by the desktop, CLI and future MCP broker."""
+
+from control.backend import BackendResolution, HostCapabilities, resolve_backend
+from control.profile import VmProfile, validate_profile
+from control.session import VM_ERROR, VM_PAUSED, VM_RUNNING, VM_STARTING, VM_STOPPING, VM_STOPPED, VmEvent, VmSession
+
+
+MAX_VM_RECORDS: int = 256
+
+
+class VmRecord:
+    profile: VmProfile
+    session: VmSession
+    resolution: BackendResolution
+    last_event: str
+
+    def __init__(self, profile: VmProfile, resolution: BackendResolution) -> None:
+        self.profile = profile
+        self.session = VmSession(profile.id)
+        self.resolution = resolution
+        self.last_event = "created"
+
+
+def _is_busy_state(state: str) -> bool:
+    """Keep the hot unregister path free of temporary membership lists."""
+    return (state == VM_STARTING or state == VM_RUNNING or
+            state == VM_PAUSED or state == VM_STOPPING)
+
+
+class VmManager:
+    records: list[VmRecord]
+
+    def __init__(self) -> None:
+        self.records = []
+
+    def _index(self, vm_id: str) -> int:
+        index: int = 0
+        while index < len(self.records):
+            if self.records[index].profile.id == vm_id:
+                return index
+            index += 1
+        return -1
+
+    def register(self, profile: VmProfile, host: HostCapabilities,
+                 guest: str, image_kind: str, needs_display: bool,
+                 allow_unsupported: bool = False) -> VmRecord:
+        validate_profile(profile)
+        if guest != profile.guest:
+            raise ValueError("manager guest does not match profile guest")
+        if self._index(profile.id) >= 0:
+            raise ValueError("VM id is already registered")
+        if len(self.records) >= MAX_VM_RECORDS:
+            raise ValueError("VM registry limit reached")
+        native_boot_artifacts_supported: bool = (profile.vendor_ramdisk_path == "" and
+                                                 profile.dtb_path == "")
+        # The currently verified Windows native crosvm profile can boot a
+        # kernel/initramfs, but its upstream block-backend lifecycle panics
+        # when a disk is configured. Keep image-backed VMs on the compatibility
+        # path until a block-enabled Windows live smoke passes.
+        if (host.os_name == "windows" and host.has_native_microvm and
+                (profile.system_image_path != "" or profile.disk_path != "" or
+                 profile.data_path != "")):
+            native_boot_artifacts_supported = False
+        resolution = resolve_backend(guest, profile.arch, image_kind, host, needs_display,
+                                     profile.network_mode, native_boot_artifacts_supported)
+        if not resolution.supported and not allow_unsupported:
+            raise ValueError(resolution.reason)
+        record = VmRecord(profile, resolution)
+        self.records.append(record)
+        return record
+
+    def register_clone_profile(self, source_vm_id: str, profile: VmProfile) -> VmRecord:
+        """Register a stopped clone while preserving the source resolution."""
+        source = self.get(source_vm_id)
+        validate_profile(profile)
+        if self._index(profile.id) >= 0:
+            raise ValueError("VM id is already registered")
+        if len(self.records) >= MAX_VM_RECORDS:
+            raise ValueError("VM registry limit reached")
+        record = VmRecord(profile, source.resolution)
+        self.records.append(record)
+        return record
+
+    def get(self, vm_id: str) -> VmRecord:
+        index: int = self._index(vm_id)
+        if index < 0:
+            raise ValueError("unknown VM id: " + vm_id)
+        return self.records[index]
+
+    def unregister(self, vm_id: str) -> None:
+        """Drop a stopped VM record so repeated tab churn cannot grow RAM."""
+        index: int = self._index(vm_id)
+        if index < 0:
+            raise ValueError("unknown VM id: " + vm_id)
+        state = self.records[index].session.state
+        if _is_busy_state(state):
+            raise ValueError("cannot unregister a running VM")
+        removed: VmRecord = self.records.pop(index)
+        del removed
+
+    def start_requested(self, vm_id: str) -> VmEvent:
+        record = self.get(vm_id)
+        event = record.session.start()
+        record.last_event = event.kind
+        return event
+
+    def process_started(self, vm_id: str) -> VmEvent:
+        record = self.get(vm_id)
+        event = record.session.mark_running()
+        record.last_event = event.kind
+        return event
+
+    def process_paused(self, vm_id: str) -> VmEvent:
+        record = self.get(vm_id)
+        event = record.session.pause()
+        record.last_event = event.kind
+        return event
+
+    def process_resumed(self, vm_id: str) -> VmEvent:
+        record = self.get(vm_id)
+        event = record.session.resume()
+        record.last_event = event.kind
+        return event
+
+    def process_stopped(self, vm_id: str) -> VmEvent:
+        record = self.get(vm_id)
+        event = record.session.stop()
+        record.last_event = event.kind
+        event = record.session.mark_stopped()
+        record.last_event = event.kind
+        return event
+
+    def process_failed(self, vm_id: str, detail: str) -> VmEvent:
+        record = self.get(vm_id)
+        event = record.session.fail(detail)
+        record.last_event = event.kind
+        return event

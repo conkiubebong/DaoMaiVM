@@ -1,0 +1,12 @@
+"""Typed lifecycle helpers for the optional native microVM executable."""
+
+from control.profile import VmLaunchPlan
+
+
+def build_native_stop_plan(executable: str, control_path: str) -> VmLaunchPlan:
+    """Build the allowlisted native stop command without a shell."""
+    if executable == "":
+        raise ValueError("native executable must not be empty")
+    if control_path == "":
+        raise ValueError("native control path must not be empty")
+    return VmLaunchPlan(executable, ["stop", control_path])

@@ -1,0 +1,147 @@
+"""Bounded Darwin Unix-socket transport for the local VM control channel.
+
+The published network module currently targets Windows/Linux. This focused
+adapter keeps DaoMaiVM's macOS control path independent: byte buffers are
+packed into 64-bit scalar lists, so it does not depend on unavailable ARM64
+raw-memory lowering. No shell or remote command is involved.
+"""
+
+from control.qmp import QmpCodec, QmpMessage, build_qmp_command
+
+
+@extern("C", dll="libSystem.B.dylib", name="socket")
+def _socket(family: i32, kind: i32, protocol: i32) -> i32:
+    pass
+
+
+@extern("C", dll="libSystem.B.dylib", name="connect")
+def _connect(fd: i32, address: list[int], length: u32) -> i32:
+    pass
+
+
+@extern("C", dll="libSystem.B.dylib", name="close")
+def _close(fd: i32) -> i32:
+    pass
+
+
+@extern("C", dll="libSystem.B.dylib", name="poll")
+def _poll(fds: list[int], count: u32, timeout_ms: i32) -> i32:
+    pass
+
+
+@extern("C", dll="libSystem.B.dylib", name="read")
+def _read(fd: i32, buffer: list[int], count: int) -> int:
+    pass
+
+
+@extern("C", dll="libSystem.B.dylib", name="write")
+def _write(fd: i32, buffer: list[int], count: int) -> int:
+    pass
+
+
+AF_UNIX = 1
+SOCK_STREAM = 1
+POLLIN = 1
+POLLHUP = 16
+MAX_FRAME = 1048576
+READ_WORDS = 8192
+
+
+def _pack_bytes(data: list[u8]) -> list[int]:
+    words: list[int] = []
+    offset: int = 0
+    while offset < len(data):
+        word: int = 0
+        byte_index: int = 0
+        while byte_index < 8 and offset + byte_index < len(data):
+            word = word | (int(data[offset + byte_index]) << (byte_index * 8))
+            byte_index += 1
+        words.append(word)
+        offset += 8
+    if len(words) == 0:
+        words.append(0)
+    return words
+
+
+def _unpack_bytes(words: list[int], count: int) -> list[u8]:
+    data: list[u8] = []
+    index: int = 0
+    while index < count:
+        word: int = words[index // 8]
+        data.append(u8((word >> ((index & 7) * 8)) & 255))
+        index += 1
+    return data
+
+
+def _unix_address(path: str) -> list[int]:
+    if path == "" or path.find("\x00") >= 0:
+        raise ValueError("QMP socket path is invalid")
+    raw: list[u8] = path.encode_utf8z()
+    if len(raw) > 104:
+        raise ValueError("QMP socket path is too long")
+    encoded: list[u8] = [u8(1), u8(0)]
+    for byte in raw:
+        encoded.append(byte)
+    return _pack_bytes(encoded)
+
+
+class MacosQmpTransport:
+    fd: int
+    codec: QmpCodec
+
+    def __init__(self, path: str, timeout_ms: int = 1500) -> None:
+        address: list[int] = _unix_address(path)
+        path_bytes: list[u8] = path.encode_utf8z()
+        self.fd = int(_socket(i32(AF_UNIX), i32(SOCK_STREAM), i32(0)))
+        if self.fd < 0:
+            raise ValueError("QMP socket creation failed")
+        if int(_connect(i32(self.fd), address, u32(2 + len(path_bytes)))) != 0:
+            _close(i32(self.fd))
+            self.fd = -1
+            raise ValueError("QMP socket connection failed")
+        self.codec = QmpCodec()
+        if timeout_ms >= 0:
+            self.poll(timeout_ms)
+
+    def send(self, command: str, request_id: int) -> None:
+        data: list[u8] = build_qmp_command(command, request_id).encode_utf8z()
+        words: list[int] = _pack_bytes(data[:len(data) - 1])
+        total: int = len(data) - 1
+        n: int = int(_write(i32(self.fd), words, total))
+        if n != total:
+            raise ValueError("QMP socket write failed")
+
+    def poll(self, timeout_ms: int) -> list[QmpMessage]:
+        pollfd: list[int] = [POLLIN << 32]
+        ready: int = int(_poll(pollfd, u32(1), i32(timeout_ms)))
+        if ready <= 0:
+            return []
+        buffer: list[int] = [0] * READ_WORDS
+        n: int = int(_read(i32(self.fd), buffer, READ_WORDS * 8))
+        if n <= 0:
+            return []
+        return self.codec.feed(_unpack_bytes(buffer, n).decode_utf8())
+
+    def request(self, command: str, request_id: int,
+                timeout_ms: int = 1500) -> list[QmpMessage]:
+        self.poll(timeout_ms)
+        self.send("qmp_capabilities", request_id + 1000000)
+        self.poll(timeout_ms)
+        self.send(command, request_id)
+        return self.poll(timeout_ms)
+
+    def close(self) -> None:
+        if self.fd >= 0:
+            _close(i32(self.fd))
+            self.fd = -1
+
+
+def qmp_action_macos(path: str, command: str, request_id: int) -> str:
+    transport: MacosQmpTransport = MacosQmpTransport(path)
+    try:
+        messages: list[QmpMessage] = transport.request(command, request_id)
+        if len(messages) == 0:
+            return "no QMP response"
+        return messages[len(messages) - 1].kind
+    finally:
+        transport.close()

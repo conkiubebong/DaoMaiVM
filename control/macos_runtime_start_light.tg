@@ -1,0 +1,76 @@
+"""Stateless Darwin MCP start path kept separate from the runtime holder class."""
+
+from control.backend import BackendResolution
+from control.manager import VmManager
+from control.macos_pipe_process_light import DarwinPipeChild, spawn_capture
+from control.profile import VmLaunchPlan
+from control.profile import validate_profile
+
+
+def _plan(record, executable: str) -> VmLaunchPlan:
+    profile = record.profile
+    args: list[str] = ["-name", profile.name, "-machine", profile.machine,
+                       "-m", str(profile.memory_mb), "-smp", str(profile.cpus), "-nodefaults"]
+    if record.resolution.acceleration != "": args += ["-accel", record.resolution.acceleration]
+    if profile.firmware_path != "":
+        if profile.iso_path == "" and profile.guest in ["linux", "android"]:
+            args += ["-kernel", profile.firmware_path]
+        else:
+            args += ["-bios", profile.firmware_path]
+    if profile.initrd_path != "": args += ["-initrd", profile.initrd_path]
+    if profile.dtb_path != "": args += ["-dtb", profile.dtb_path]
+    if profile.disk_path != "": args += ["-drive", "file=" + profile.disk_path + ",if=virtio,format=" + profile.disk_format]
+    if profile.system_image_path != "": args += ["-drive", "file=" + profile.system_image_path + ",if=virtio,format=raw,readonly=on"]
+    if profile.data_path != "": args += ["-drive", "file=" + profile.data_path + ",if=virtio,format=" + profile.data_format]
+    if profile.iso_path != "": args += ["-cdrom", profile.iso_path]
+    if profile.network_mode == "none":
+        args += ["-nic", "none"]
+    elif profile.network_mode == "lan":
+        args += ["-nic", "bridge,br=" + profile.network_interface + ",model=virtio-net-pci"]
+    else:
+        nic: str = "user,model=virtio-net-pci"
+        for forward in profile.forwards:
+            nic += ",hostfwd=" + forward.protocol + ":" + forward.host_address + ":" + str(forward.host_port) + "-:" + str(forward.guest_port)
+        args += ["-nic", nic]
+    if profile.qmp_path != "": args += ["-qmp", "unix:" + profile.qmp_path + ",server=on,wait=off"]
+    if profile.serial_path != "": args += ["-serial", "unix:" + profile.serial_path + ",server=on,wait=off"]
+    args += ["-display", "none"]
+    return VmLaunchPlan(executable, args)
+
+
+def start_macos_vm_capture(manager: VmManager, vm_id: str,
+                           executable: str, max_output: int) -> DarwinPipeChild:
+    child = DarwinPipeChild()
+    if executable == "": return child
+    record = None
+    for candidate in manager.records:
+        if candidate.profile.id == vm_id:
+            record = candidate
+            break
+    if record is None: return child
+    if record.session.state != "stopped": return child
+    try:
+        validate_profile(record.profile)
+    except ValueError:
+        record.session.state = "error"
+        record.session.last_error = "invalid VM profile"
+        return child
+    record.session.state = "starting"
+    plan = _plan(record, executable)
+    try:
+        child = spawn_capture(plan.executable, plan.args, max_output)
+    except Exception:
+        record.session.state = "error"
+        record.session.last_error = "native process launch raised"
+        return child
+    if not child.running:
+        record.session.state = "error"
+        record.session.last_error = "native process start failed"
+        return child
+    record.session.state = "running"
+    return child
+
+
+def start_macos_vm(manager: VmManager, vm_id: str, executable: str) -> int:
+    child = start_macos_vm_capture(manager, vm_id, executable, 1048576)
+    return child.pid if child.running else -1

@@ -1,0 +1,35 @@
+from control.profile import PortForward, VmProfile, build_vm_launch_plan
+from control.process_windows import WindowsProcessSession
+from control.qmp import QMP_RETURN
+from control.qmp_transport import QmpTransport
+
+
+def main() -> None:
+    # No guest image is needed for this smoke: QEMU must accept and create the
+    # user-mode NIC and host forward while its control socket is live.
+    profile = VmProfile(
+        "nat-integration", "NAT integration", "x86_64", "q35", 128, 1,
+        "", "", "raw", "", "nat", "work/nat-integration.qmp", "",
+        [PortForward("tcp", "127.0.0.1", 22999, 22)])
+    plan = build_vm_launch_plan(profile,
+                                "C:/Program Files/qemu/qemu-system-x86_64.exe",
+                                "tcg")
+    nic_index: int = plan.args.index("-nic")
+    assert plan.args[nic_index + 1].find("user,model=virtio-net-pci") == 0
+    assert plan.args[nic_index + 1].find("hostfwd=tcp:127.0.0.1:22999-:22") >= 0
+    session = WindowsProcessSession(profile.id)
+    event = session.start_plan(plan, 262144)
+    assert event.kind == "running"
+    transport = QmpTransport(profile.qmp_path, 3000)
+    try:
+        messages = transport.request("query-status", 91, 3000)
+        assert len(messages) > 0
+        assert messages[len(messages) - 1].kind == QMP_RETURN
+    finally:
+        transport.close()
+        session.stop()
+    assert not session.started
+    print("qemu_network_integration: ok")
+
+
+main()

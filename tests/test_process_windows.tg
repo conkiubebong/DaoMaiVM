@@ -1,0 +1,44 @@
+from control.profile import VmLaunchPlan
+from control.process_windows import WindowsProcessSession
+
+
+def contains_text(data: list[int], expected: str) -> bool:
+    if len(data) < len(expected):
+        return False
+    start: int = 0
+    while start + len(expected) <= len(data):
+        match: bool = True
+        i: int = 0
+        while i < len(expected):
+            if data[start + i] != ord(expected[i]):
+                match = False
+                break
+            i += 1
+        if match:
+            return True
+        start += 1
+    return False
+
+
+def main() -> None:
+    session = WindowsProcessSession("process-smoke")
+    event = session.start_plan(VmLaunchPlan("cmd.exe", ["/c", "echo", "daomaivm-process"]), 65536)
+    assert event.kind == "running"
+    while True:
+        event = session.pump(50)
+        if len(event.stdout) > 0:
+            assert contains_text(event.stdout, "daomaivm-process")
+        if event.kind == "stopped" or event.kind == "error":
+            break
+    assert event.kind == "stopped"
+    assert session.session.state == "stopped"
+    lingering = WindowsProcessSession("process-stop-reap")
+    event = lingering.start_plan(VmLaunchPlan("cmd.exe", ["/c", "ping", "127.0.0.1", "-n", "30"]), 65536)
+    assert event.kind == "running"
+    lingering.stop()
+    assert not lingering.started
+    assert lingering.session.state == "stopped"
+    print("test_process_windows: ok")
+
+
+main()

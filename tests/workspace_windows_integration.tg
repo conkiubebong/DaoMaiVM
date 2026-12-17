@@ -1,0 +1,33 @@
+from tigrfs_windows import exists, remove_file, write_text
+from control.backend import HostCapabilities
+from control.manager import VmManager
+from control.profile import PortForward, VmProfile
+from control.workspace_windows import load_workspace, save_workspace
+
+
+def main() -> None:
+    path = "work/workspace-integration.json"
+    manager = VmManager()
+    host = HostCapabilities("windows", "x86_64", False, False, True, False, False, False, False)
+    profile = VmProfile("persist-1", "Persisted", "x86_64", "q35", 256, 1,
+                        "images/test.iso", "", "raw", "", "nat", "work/persist.qmp", "",
+                        [PortForward("tcp", "127.0.0.1", 22022, 22)])
+    manager.register(profile, host, "linux", "iso", False)
+    save_workspace(path, manager)
+    restored = load_workspace(path)
+    assert len(restored) == 1
+    assert restored[0].id == "persist-1"
+    assert restored[0].forwards[0].guest_port == 22
+    # A second save publishes a backup of the last valid document.  A damaged
+    # primary must restore that backup instead of returning an empty workspace.
+    save_workspace(path, manager)
+    write_text(path, "[truncated")
+    recovered = load_workspace(path)
+    assert len(recovered) == 1
+    assert recovered[0].id == "persist-1"
+    remove_file(path)
+    if exists(path + ".bak"): remove_file(path + ".bak")
+    print("workspace_windows_integration: ok")
+
+
+main()

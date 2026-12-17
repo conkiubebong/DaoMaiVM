@@ -1,0 +1,32 @@
+"""Linux filesystem adapter for the bounded DaoMaiVM workspace format."""
+
+from tigrfs_linux import copy_file, exists, read_text, utf8_bytes, write_atomic
+from control.manager import VmManager
+from control.profile import VmProfile
+from control.workspace import WORKSPACE_MAX_BYTES, decode_profiles, encode_profiles
+from tigr_json import parse_array
+
+
+def load_workspace_linux(path: str) -> list[VmProfile]:
+    # Validate the outer JSON array before calling the shared profile decoder.
+    # This avoids an exception pad around parse_object, which the current Linux
+    # SSA backend rejects even though the same codec is valid on Windows.
+    source: str = ""
+    if exists(path):
+        source = read_text(path)
+    else:
+        backup: str = path + ".bak"
+        if exists(backup): source = read_text(backup)
+    if source == "": return []
+    array = parse_array(source, WORKSPACE_MAX_BYTES, 32)
+    if array.error_code != 0: return []
+    return decode_profiles(source)
+
+
+def save_workspace_linux(path: str, manager: VmManager) -> None:
+    profiles: list[VmProfile] = []
+    for record in manager.records:
+        profiles.append(record.profile)
+    encoded: str = encode_profiles(profiles)
+    if exists(path): copy_file(path, path + ".bak")
+    write_atomic(path, utf8_bytes(encoded))

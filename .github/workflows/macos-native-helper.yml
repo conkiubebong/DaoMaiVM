@@ -1,0 +1,45 @@
+name: macOS native helper
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "native/macos-helper/**"
+      - "control/macos_native_bridge.tg"
+      - "control/launch.tg"
+      - "tests/macos_*"
+      - "tests/test_macos_*"
+
+jobs:
+  helper:
+    # This is a real Darwin compile gate. It is not a claim that the guest
+    # lifecycle is complete; that still needs a signed entitlement and an IPSW
+    # installation smoke on an Apple Silicon host.
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check native helper
+        working-directory: native/macos-helper
+        run: cargo check --locked
+      - name: Build native helper
+        working-directory: native/macos-helper
+        run: cargo build --locked --release
+      - name: Sign native helper with virtualization entitlement
+        working-directory: native/macos-helper
+        run: |
+          codesign --force --sign - --entitlements entitlements.plist target/release/daomaivm-native-host-helper
+          codesign --verify --verbose=2 target/release/daomaivm-native-host-helper
+          test -x target/release/daomaivm-native-host-helper
+      - name: Verify embedded entitlement
+        working-directory: native/macos-helper
+        run: |
+          codesign -d --entitlements :- target/release/daomaivm-native-host-helper 2>/tmp/daomaivm-entitlements.plist
+          grep -q "com.apple.security.virtualization" /tmp/daomaivm-entitlements.plist
+      - name: Run Darwin protocol smoke
+        working-directory: native/macos-helper
+        run: |
+          output="$(printf 'status\nshutdown\n' | target/release/daomaivm-native-host-helper serve)"
+          echo "$output"
+          echo "$output" | grep -q '"state":"stopped"'
+          echo "$output" | grep -q '"event":"shutdown"'

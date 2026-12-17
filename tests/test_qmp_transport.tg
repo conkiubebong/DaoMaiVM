@@ -1,0 +1,55 @@
+from control.qmp_transport import QmpTransport
+from tigr_net import listen_unix
+from tigr_net._buf import zeros
+
+
+def _read_line(conn) -> str:
+    conn.set_read_deadline(1000)
+    buf: list[u8] = zeros(4096)
+    n: int = conn.read(buf, 0, 4096)
+    assert n > 0
+    out: list[u8] = []
+    i: int = 0
+    while i < n:
+        out.append(buf[i])
+        i += 1
+    out.append(u8(0))
+    return out.decode_utf8()
+
+
+def main() -> None:
+    failed: bool = False
+    try:
+        QmpTransport("bad\x00path")
+    except ValueError:
+        failed = True
+    assert failed
+    listener = listen_unix("work/daomaivm-qmp-test.sock", 2)
+    assert listener.err == 0
+    transport = QmpTransport("work/daomaivm-qmp-test.sock", 1000)
+    server = listener.accept()
+    assert server.err == 0
+    assert server.write_text('{"QMP":{"version":{}}}\n') > 0
+    messages = transport.poll(1000)
+    assert len(messages) == 1
+    assert messages[0].kind == "greeting"
+    transport.send("qmp_capabilities", 1000001)
+    assert _read_line(server).find("qmp_capabilities") >= 0
+    assert server.write_text('{"return":{},"id":1000001}\n') > 0
+    messages = transport.poll(1000)
+    assert len(messages) == 1
+    assert messages[0].kind == "return"
+    transport.send("query-status", 7)
+    assert _read_line(server).find("query-status") >= 0
+    assert server.write_text('{"return":{"status":"running"},"id":7}\n') > 0
+    messages = transport.poll(1000)
+    assert len(messages) == 1
+    assert messages[0].kind == "return"
+    assert messages[0].request_id == 7
+    transport.close()
+    server.close()
+    listener.close()
+    print("test_qmp_transport: ok")
+
+
+main()

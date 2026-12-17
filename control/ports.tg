@@ -1,0 +1,45 @@
+"""Small, deterministic host-port allocator used by VM profiles.
+
+The allocator does not open sockets.  The process backend will perform the final
+bind check immediately before starting the selected backend; keeping this layer pure makes it
+usable by the CLI, desktop UI and MCP without platform-specific dependencies.
+"""
+
+
+def validate_port(port: int) -> None:
+    """Reject values that cannot be represented by a TCP/UDP host port."""
+    if port < 1 or port > 65535:
+        raise ValueError("port must be between 1 and 65535")
+
+
+def first_free_port(used: list[int], start: int) -> int:
+    """Return the first unused port at or above ``start``.
+
+    The caller owns the returned reservation and should append it to ``used``
+    before asking for another port.
+    """
+    validate_port(start)
+    candidate: int = start
+    while candidate <= 65535:
+        occupied: bool = False
+        index: int = 0
+        while index < len(used):
+            if used[index] == candidate:
+                occupied = True
+                break
+            index += 1
+        if not occupied:
+            return candidate
+        candidate += 1
+    raise ValueError("no free host port remains")
+
+
+def release_port(used: list[int], port: int) -> None:
+    """Remove one allocated port from a small workspace allocation list."""
+    validate_port(port)
+    i: int = 0
+    while i < len(used):
+        if used[i] == port:
+            used.pop(i)
+            return
+        i += 1

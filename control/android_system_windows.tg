@@ -1,0 +1,80 @@
+"""Bounded Android system-image classification without loading the image."""
+
+from tigrfs_windows import FILE_DIR, exists, file_size, read_dir, read_range
+
+
+def classify_android_system_image(path: str) -> str:
+    """Return sparse, raw-ext4, raw or missing using bounded header reads."""
+    if path == "" or not exists(path):
+        return "missing"
+    if file_size(path) < 4:
+        return "raw"
+    header = read_range(path, 0, 4)
+    if len(header) >= 4 and header[0] == 0x3A and header[1] == 0xFF and header[2] == 0x26 and header[3] == 0xED:
+        return "sparse"
+    if file_size(path) >= 1082:
+        ext_magic = read_range(path, 1080, 2)
+        if len(ext_magic) >= 2 and ext_magic[0] == 0x53 and ext_magic[1] == 0xEF:
+            return "raw-ext4"
+    return "raw"
+
+
+def android_system_boot_ready(image_kind: str, firmware_path: str) -> bool:
+    """Only allow a system partition into launch when its boot path is ready."""
+    if image_kind == "sparse" or image_kind == "missing":
+        return False
+    return firmware_path != ""
+
+
+def _parent(path: str) -> str:
+    separator: int = path.rfind("\\")
+    if separator < 0:
+        separator = path.rfind("/")
+    if separator <= 0:
+        return ""
+    return path[:separator]
+
+
+def find_android_boot_companion(system_path: str) -> str:
+    """Find a conventional boot image beside a selected system partition.
+
+    This is deliberately conservative: it returns only a boot container that
+    the existing bounded boot extractor understands. A system image remains
+    importable when no companion exists; the caller can then show the missing
+    kernel/ramdisk state instead of inventing a boot command.
+    """
+    parent: str = _parent(system_path)
+    if parent == "":
+        return ""
+    names: list[str] = ["boot.img", "boot.img.lz4"]
+    index: int = 0
+    while index < len(names):
+        candidate: str = parent + "\\" + names[index]
+        if exists(candidate):
+            return candidate
+        index += 1
+    return ""
+
+
+def find_android_ap_companion(system_path: str) -> str:
+    """Find a nearby Samsung-style AP archive without opening its payload.
+
+    The caller still validates archive members through the bounded AP
+    extractor. This helper only lists one directory and returns a deterministic
+    candidate, so selecting a system image never scans multi-gigabyte files.
+    """
+    parent: str = _parent(system_path)
+    if parent == "":
+        return ""
+    try:
+        entries = read_dir(parent)
+    except Exception:
+        return ""
+    for entry in entries:
+        if entry.kind == FILE_DIR:
+            continue
+        name: str = entry.name
+        lower: str = name.lower()
+        if lower.endswith(".tar") and (lower.startswith("ap_") or lower.startswith("ap-")):
+            return parent + "\\" + name
+    return ""

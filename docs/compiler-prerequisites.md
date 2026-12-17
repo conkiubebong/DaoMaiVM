@@ -28,6 +28,13 @@ for the `mem.*` API these expose:
 
 ## Still missing
 
+The production/debug UI split also requires Tigr compile-time feature
+conditionals. DaoMaiVM declares the `ui-debug` feature in `tigr.toml`; the
+source-built Tigr compiler is required for this gate. The older installed
+`DaoMai 0.2.23` compiler does not remove `#if feature(...)` regions and is
+therefore rejected for UI profile builds. The workspace source-built compiler
+passes the official conditional-feature probe and is used by the profile smoke.
+
 None of the above adds hardware virtualization itself (no KVM/WHP/HVF bindings exist yet), a JIT
 (no dynamic-binary-translation engine reusing the compiler's x86-64 codegen exists yet), or
 multi-core guest scheduling (the pieces above are the building blocks, not a scheduler). Those

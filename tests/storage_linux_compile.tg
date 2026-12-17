@@ -1,0 +1,24 @@
+from control.storage_linux import clone_data_disk_linux, create_data_disk_linux, resize_data_disk_linux
+from tigrfs_linux import exists, file_size, remove_file
+
+base = "/tmp/daomaivm-storage-linux-base.img"
+clone = "/tmp/daomaivm-storage-linux-clone.img"
+if exists(base): remove_file(base)
+if exists(clone): remove_file(clone)
+create_data_disk_linux("/tmp/daomaivm-system.img", base, 128)
+assert file_size(base) == 128 * 1048576
+resize_data_disk_linux(base, 256)
+assert file_size(base) == 256 * 1048576
+clone_data_disk_linux(base, clone, 256)
+assert file_size(clone) == 256 * 1048576
+remove_file(base)
+remove_file(clone)
+create_data_disk_linux("/tmp/daomaivm-system.img", base, 256)
+try:
+    clone_data_disk_linux(base, clone, 128)
+    assert False
+except ValueError as error:
+    assert str(error).find("can only grow") >= 0
+assert not exists(clone)
+remove_file(base)
+print("storage_linux_compile: ok")

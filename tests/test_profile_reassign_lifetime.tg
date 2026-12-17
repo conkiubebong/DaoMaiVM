@@ -1,0 +1,10 @@
+from control.profile import VmProfile
+
+profile = VmProfile("start", "Start", "x86_64", "q35", 128, 1,
+                    "", "", "raw", "", "none", "", "", [])
+i: int = 0
+while i < 1000:
+    profile = VmProfile("reassign-" + str(i), "Reassign " + str(i), "x86_64", "q35", 128, 1,
+                        "", "", "raw", "", "none", "", "", [])
+    i += 1
+print("test_profile_reassign_lifetime: ok")

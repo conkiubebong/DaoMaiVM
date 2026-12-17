@@ -1,0 +1,3 @@
+from control.storage_macos import clone_data_disk_macos, create_data_disk_macos, resize_data_disk_macos
+
+print("macos_storage_compile: ok")

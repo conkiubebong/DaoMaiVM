@@ -1,0 +1,149 @@
+"""Streaming Android sparse-image to raw-image conversion on Windows.
+
+The converter understands the Android sparse v1 chunk format and never loads
+the logical image into memory. It uses the range I/O surface from tigr_fs and
+keeps each temporary buffer at or below one MiB.
+"""
+
+from tigrfs_windows import create_dir_all, exists, file_size, read_range, remove_file, truncate, write_file, write_range
+
+
+SPARSE_MAGIC: int = 0xED26FF3A
+CHUNK_RAW: int = 0xCAC1
+CHUNK_FILL: int = 0xCAC2
+CHUNK_DONT_CARE: int = 0xCAC3
+CHUNK_CRC32: int = 0xCAC4
+MAX_SPARSE_OUTPUT: int = 17179869184
+IO_CHUNK: int = 1048576
+
+
+def _u16(data: list[int], at: int) -> int:
+    return data[at] + (data[at + 1] << 8)
+
+
+def _u32(data: list[int], at: int) -> int:
+    return (data[at] | (data[at + 1] << 8) |
+            (data[at + 2] << 16) | (data[at + 3] << 24))
+
+
+def _parent(path: str) -> str:
+    slash: int = path.rfind("\\")
+    if slash < 0:
+        slash = path.rfind("/")
+    if slash <= 0:
+        return ""
+    return path[:slash]
+
+
+def _check_header(header: list[int]) -> tuple[int, int, int, int]:
+    if len(header) < 28 or _u32(header, 0) != SPARSE_MAGIC:
+        raise ValueError("android sparse magic is invalid")
+    major: int = _u16(header, 4)
+    file_header: int = _u16(header, 8)
+    chunk_header: int = _u16(header, 10)
+    block_size: int = _u32(header, 12)
+    total_blocks: int = _u32(header, 16)
+    total_chunks: int = _u32(header, 20)
+    if major != 1:
+        raise ValueError("android sparse major version is unsupported")
+    if file_header < 28 or chunk_header < 12:
+        raise ValueError("android sparse header size is invalid")
+    if block_size == 0 or block_size > 1048576 or (block_size & 3) != 0:
+        raise ValueError("android sparse block size is invalid")
+    logical_size: int = total_blocks * block_size
+    if logical_size <= 0 or logical_size > MAX_SPARSE_OUTPUT:
+        raise ValueError("android sparse logical size exceeds the limit")
+    if total_chunks <= 0 or total_chunks > 1048576:
+        raise ValueError("android sparse chunk count is invalid")
+    return (file_header, chunk_header, block_size, total_chunks)
+
+
+def _write_fill(target: str, offset: int, length: int, pattern: list[int]) -> None:
+    if len(pattern) != 4:
+        raise ValueError("android sparse fill pattern is invalid")
+    buf: list[int] = []
+    while len(buf) < IO_CHUNK:
+        buf.extend(pattern)
+    cursor: int = 0
+    while cursor < length:
+        count: int = IO_CHUNK
+        if length - cursor < count:
+            count = length - cursor
+        # The buffer is a multiple of four and all sparse lengths are block
+        # aligned, so truncating the final slice never breaks the pattern.
+        write_range(target, offset + cursor, buf[0:count])
+        cursor += count
+
+
+def convert_android_sparse_image(source: str, target: str) -> None:
+    """Convert one Android sparse image to a raw image with bounded memory."""
+    if source == "" or target == "" or source == target:
+        raise ValueError("android sparse paths are invalid")
+    if not exists(source) or file_size(source) < 28:
+        raise ValueError("android sparse source does not exist or is truncated")
+    if exists(target):
+        raise ValueError("android sparse target already exists")
+    header = read_range(source, 0, 28)
+    file_header: int = 0
+    chunk_header: int = 0
+    block_size: int = 0
+    total_chunks: int = 0
+    try:
+        file_header, chunk_header, block_size, total_chunks = _check_header(header)
+        parent: str = _parent(target)
+        if parent != "":
+            create_dir_all(parent)
+        total_blocks: int = _u32(header, 16)
+        truncate_size: int = total_blocks * block_size
+        write_file(target, [])
+        truncate(target, truncate_size)
+        source_offset: int = file_header
+        output_offset: int = 0
+        chunk_index: int = 0
+        while chunk_index < total_chunks:
+            chunk = read_range(source, source_offset, chunk_header)
+            if len(chunk) < chunk_header:
+                raise ValueError("android sparse chunk header is truncated")
+            chunk_type: int = _u16(chunk, 0)
+            chunk_blocks: int = _u32(chunk, 4)
+            total_size: int = _u32(chunk, 8)
+            logical_length: int = chunk_blocks * block_size
+            if total_size < chunk_header or output_offset + logical_length > truncate_size:
+                raise ValueError("android sparse chunk range is invalid")
+            payload_size: int = total_size - chunk_header
+            payload_offset: int = source_offset + chunk_header
+            if chunk_type == CHUNK_RAW:
+                if payload_size != logical_length:
+                    raise ValueError("android sparse raw chunk size is invalid")
+                cursor: int = 0
+                while cursor < payload_size:
+                    count: int = IO_CHUNK
+                    if payload_size - cursor < count:
+                        count = payload_size - cursor
+                    part = read_range(source, payload_offset + cursor, count)
+                    if len(part) != count:
+                        raise ValueError("android sparse raw chunk is truncated")
+                    write_range(target, output_offset + cursor, part)
+                    cursor += count
+            elif chunk_type == CHUNK_FILL:
+                if payload_size != 4:
+                    raise ValueError("android sparse fill chunk size is invalid")
+                pattern = read_range(source, payload_offset, 4)
+                _write_fill(target, output_offset, logical_length, pattern)
+            elif chunk_type == CHUNK_DONT_CARE:
+                if payload_size != 0:
+                    raise ValueError("android sparse dont-care chunk size is invalid")
+            elif chunk_type == CHUNK_CRC32:
+                if payload_size != 4 or logical_length != 0:
+                    raise ValueError("android sparse crc chunk is invalid")
+            else:
+                raise ValueError("android sparse chunk type is unsupported")
+            source_offset += total_size
+            output_offset += logical_length
+            chunk_index += 1
+        if output_offset != truncate_size:
+            raise ValueError("android sparse chunks do not cover the image")
+    except Exception:
+        if exists(target):
+            remove_file(target)
+        raise

@@ -1,0 +1,90 @@
+"""Bounded Darwin LAN interface discovery for the macOS MCP companion.
+
+The command is a fixed system query; no user-controlled text reaches the shell.
+This keeps the companion independent from the still-unported full tigr_net
+Darwin socket layer while making LAN selection useful on a real Mac.
+"""
+
+import mem
+
+
+@extern("C", dll="libSystem.B.dylib", name="malloc")
+def _malloc(size: int) -> int: pass
+
+
+@extern("C", dll="libSystem.B.dylib", name="free")
+def _free(block: int) -> None: pass
+
+
+@extern("C", dll="libSystem.B.dylib", name="memcpy")
+def _memcpy(destination: int, source: int, size: int) -> int: pass
+
+
+@extern("C", dll="libSystem.B.dylib", name="popen")
+def _popen(command: int, mode: int) -> int: pass
+
+
+@extern("C", dll="libSystem.B.dylib", name="fgets")
+def _fgets(buffer: int, size: i32, stream: int) -> int: pass
+
+
+@extern("C", dll="libSystem.B.dylib", name="pclose")
+def _pclose(stream: int) -> i32: pass
+
+
+def _c_string(value: str) -> int:
+    data: list[u8] = value.encode_utf8z()
+    words: list[int] = []
+    index: int = 0
+    while index < len(data):
+        word: int = 0
+        offset: int = 0
+        while offset < 8 and index + offset < len(data):
+            word = word | (int(data[index + offset]) << (offset * 8))
+            offset += 1
+        words.append(word)
+        index += 8
+    block: int = _malloc(len(words) * 8)
+    if block != 0:
+        _memcpy(block, mem.address_of(words), len(words) * 8)
+    return block
+
+
+def macos_network_interfaces() -> list[str]:
+    """Return bounded interface names from Darwin's `ifconfig -l` output."""
+    command: int = _c_string("/sbin/ifconfig -l")
+    mode: int = _c_string("r")
+    stream: int = _popen(command, mode)
+    if command != 0: _free(command)
+    if mode != 0: _free(mode)
+    if stream == 0:
+        return []
+    buffer: int = _malloc(4096)
+    if buffer == 0:
+        _pclose(stream)
+        return []
+    line: str = ""
+    if _fgets(buffer, i32(4096), stream) != 0:
+        index = 0
+        while index < 4096 and mem.read_u8(buffer + index) != 0:
+            line = line + chr(int(mem.read_u8(buffer + index)))
+            index += 1
+    _pclose(stream)
+    _free(buffer)
+
+    result: list[str] = []
+    token: str = ""
+    index = 0
+    while index <= len(line):
+        separator: bool = (index == len(line) or line[index] == " " or
+                           line[index] == "\t" or line[index] == "\n" or
+                           line[index] == "\r")
+        if separator:
+            if token != "" and len(result) < 64:
+                result.append(token)
+            token = ""
+        else:
+            if len(token) < 32:
+                token = token + line[index]
+        index += 1
+    return result
