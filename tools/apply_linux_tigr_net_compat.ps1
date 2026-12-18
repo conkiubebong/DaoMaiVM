@@ -15,20 +15,16 @@ if ($text.Contains("def _l_clock_gettime(clock: i32, ts: list[int]) -> i32:")) {
     exit 0
 }
 $normalized = $text.Replace("`r`n", "`n")
-$oldDecl = @'
-@extern("C", dll="libc.so.6", name="clock_gettime")
-def _l_clock_gettime(clock: i32, ts: int) -> i32:
-    pass
-'@
 $newDecl = @'
 @extern("C", dll="libc.so.6", name="clock_gettime")
 def _l_clock_gettime(clock: i32, ts: list[int]) -> i32:
     pass
 '@
-if (-not $normalized.Contains($oldDecl)) {
+$declPattern = '(?m)@extern\("C", dll="libc\.so\.6", name="clock_gettime"\)\r?\ndef _l_clock_gettime\(clock: i32, ts: int\) -> i32:\r?\n    pass'
+if (-not [regex]::IsMatch($normalized, $declPattern)) {
     throw "tigr_net clock_gettime declaration does not match the audited compatibility shape"
 }
-$normalized = $normalized.Replace($oldDecl, $newDecl)
+$normalized = [regex]::Replace($normalized, $declPattern, $newDecl.TrimEnd(), 1)
 $oldCalls = @'
 def sys_now_ms() -> int:
     """Monotonic milliseconds (CLOCK_MONOTONIC)."""

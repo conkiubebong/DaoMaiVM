@@ -18,18 +18,6 @@ $oldDecl = 'def _c_clock_gettime(clock: i32, ts: int) -> i32:'
 $newDecl = 'def _c_clock_gettime(clock: i32, ts: list[int]) -> i32:'
 if (-not $text.Contains($oldDecl)) { throw "tigr_posix clock_gettime declaration does not match the audited compatibility shape" }
 $text = $text.Replace($oldDecl, $newDecl)
-$oldBody = @'
-def posix_clock_ns(clock: int) -> int:
-    """clock_gettime in nanoseconds (CLOCK_MONOTONIC, CLOCK_REALTIME, CLOCK_BOOTTIME); -errno."""
-    b: int = posix_alloc(16)
-    r: int = int(_c_clock_gettime(i32(clock), b))
-    e: int = posix_errno()
-    ns: int = mem.read_i64(b) * 1000000000 + mem.read_i64(b + 8)
-    posix_free(b)
-    if r != 0:
-        return -e
-    return ns
-'@
 $newBody = @'
 def posix_clock_ns(clock: int) -> int:
     """clock_gettime in nanoseconds (CLOCK_MONOTONIC, CLOCK_REALTIME, CLOCK_BOOTTIME); -errno."""
@@ -41,7 +29,8 @@ def posix_clock_ns(clock: int) -> int:
         return -e
     return ns
 '@
-if (-not $text.Contains($oldBody)) { throw "tigr_posix clock helper does not match the audited compatibility shape" }
-$text = $text.Replace($oldBody, $newBody)
+$bodyPattern = '(?s)def posix_clock_ns\(clock: int\) -> int:\r?\n.*?(?=\r?\ndef posix_now_ms)'
+if (-not [regex]::IsMatch($text, $bodyPattern)) { throw "tigr_posix clock helper does not match the audited compatibility shape" }
+$text = [regex]::Replace($text, $bodyPattern, $newBody.TrimEnd(), 1)
 Set-Content -LiteralPath $file -Value $text -NoNewline
 Write-Output "tigr_posix_linux_compat: PASS"
