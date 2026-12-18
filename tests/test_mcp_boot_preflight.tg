@@ -1,0 +1,23 @@
+from control.backend import HostCapabilities
+from control.manager import VmManager
+from control.mcp_protocol import handle_mcp_line
+from control.profile import VmProfile
+from control.broker import VmBroker
+
+
+host = HostCapabilities("windows", "x86_64", False, False, True, False,
+                        False, False, False)
+profile = VmProfile("preflight-mcp", "Preflight MCP", "aarch64", "virt",
+                    1024, 2, "", "", "raw", "", "none", "", "", [],
+                    "android")
+profile.system_image_path = "images/system.img"
+manager = VmManager()
+manager.register(profile, host, "android", "raw", False, True)
+broker = VmBroker(manager)
+tools = handle_mcp_line('{"jsonrpc":"2.0","id":1,"method":"tools/list"}', broker)
+assert tools.find('"vm_boot_preflight"') >= 0
+result = handle_mcp_line('{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"vm_boot_preflight","arguments":{"vm_id":"preflight-mcp"}}}', broker)
+assert result.find('\\"ready\\":false') >= 0
+assert result.find('\\"kernel\\"') >= 0
+assert result.find('\\"ramdisk\\"') >= 0
+print("test_mcp_boot_preflight: ok")

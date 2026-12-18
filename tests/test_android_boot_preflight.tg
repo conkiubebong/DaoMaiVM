@@ -1,0 +1,35 @@
+from control.android_boot_preflight import preflight_android_boot
+from control.profile import VmProfile
+
+
+def profile() -> VmProfile:
+    return VmProfile("android-preflight", "Android preflight", "aarch64", "virt",
+                     1024, 2, "", "", "raw", "", "none", "", "", [],
+                     "android")
+
+
+empty = preflight_android_boot(profile())
+assert not empty.ready
+assert "system.img" in empty.missing
+assert "kernel" in empty.missing
+assert "ramdisk" in empty.missing
+assert empty.reason.find("missing:") == 0
+
+ready_profile = profile()
+ready_profile.system_image_path = "images/system.img"
+ready_profile.firmware_path = "images/Image"
+ready_profile.initrd_path = "images/ramdisk.img"
+ready_profile.vendor_image_path = "images/vendor.img"
+ready = preflight_android_boot(ready_profile, True)
+assert ready.ready
+assert ready.reason == "boot_bundle_ready_for_launch_plan"
+
+missing_dtb = profile()
+missing_dtb.system_image_path = "images/system.img"
+missing_dtb.firmware_path = "images/Image"
+missing_dtb.initrd_path = "images/ramdisk.img"
+missing_dtb.vendor_ramdisk_path = "images/vendor-ramdisk.img"
+diagnostic = preflight_android_boot(missing_dtb)
+assert not diagnostic.ready
+assert "dtb" in diagnostic.missing
+print("test_android_boot_preflight: ok")

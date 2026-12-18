@@ -55,6 +55,14 @@ reproducible. The dependency gate checks both the installed module patch and
 the product companion; `/pick` remains a framework patch rather than an
 application-only fake.
 
+The Android boot-bundle diagnostic is product-owned at
+`control/android_boot_preflight.tg`. It is intentionally a small typed module,
+not a replacement filesystem or image parser: it reports missing kernel,
+ramdisk, vendor and DTB fields before a launch plan is attempted. MCP exposes
+the same bounded result as `vm_boot_preflight`, so an AI client can explain why
+an external `system.img` is importable but not yet bootable without receiving
+arbitrary host-shell access.
+
 The Web MCP bridge imports `tigr_net`, `sha1` from `tigr_sha256`, and `base64`
 from `tigr_base64`. The lock pins these optional dependencies explicitly so a
 fresh checkout can run the DaoMaiUI Web bridge fixtures after installation;
