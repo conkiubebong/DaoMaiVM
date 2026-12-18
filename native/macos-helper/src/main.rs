@@ -20,6 +20,7 @@ unsafe extern "C" {
         error_buffer: *mut std::ffi::c_char,
         error_length: usize,
     ) -> i32;
+    fn daomaivm_vz_is_supported() -> i32;
     fn daomaivm_vz_restore_start(
         restore_path: *const std::ffi::c_char,
         data_path: *const std::ffi::c_char,
@@ -203,11 +204,9 @@ fn serve() -> Result<(), String> {
 
 #[cfg(target_os = "macos")]
 fn native_probe() -> Result<(), String> {
-    use objc2_virtualization::VZVirtualMachine;
-
-    // The framework also requires the virtualization entitlement for a valid
-    // VM configuration; this probe intentionally reports availability only.
-    if unsafe { VZVirtualMachine::isSupported() } {
+    // The Objective-C bridge owns the framework binding. Keeping the probe on
+    // that side avoids a second Rust binding graph and keeps the helper small.
+    if unsafe { daomaivm_vz_is_supported() != 0 } {
         Ok(())
     } else {
         Err("native virtualization is unavailable on this host".to_string())

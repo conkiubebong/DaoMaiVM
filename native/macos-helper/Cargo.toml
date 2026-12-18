@@ -5,9 +5,6 @@ edition = "2021"
 description = "Small, bounded native-host capability bridge for DaoMaiVM"
 license = "MIT"
 
-[target.'cfg(target_os = "macos")'.dependencies]
-objc2-virtualization = { version = "0.3.2", features = ["VZVirtualMachine"] }
-
 [build-dependencies]
 cc = "1.2"
 

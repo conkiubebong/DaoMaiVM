@@ -17,6 +17,12 @@ static void set_error(char *buffer, size_t length, NSString *message) {
     snprintf(buffer, length, "%s", text);
 }
 
+int daomaivm_vz_is_supported(void) {
+    @autoreleasepool {
+        return VZVirtualMachine.isSupported ? 1 : 0;
+    }
+}
+
 int daomaivm_vz_restore_validate(const char *restore_path,
                                  uint32_t requested_cpus,
                                  uint64_t requested_memory,
