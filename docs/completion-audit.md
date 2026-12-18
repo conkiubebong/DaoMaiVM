@@ -20,6 +20,7 @@ gates.
 | macOS target | ARM64/x64 companion builds, signed helper CI, native restore/start/stop bridge, Cocoa DaoMaiUI adapter source and `desktop/app_macos.tg` Manager shell | Source/contract PASS; actual SDK build, IPSW install/boot and native window remain Apple-host gated |
 | Compiler closure ownership | Source-built compiler official ownership fixtures pass 27/27; DaoMaiVM suite passes 63/63 with no new churn leak | PASS for current scope; future upstream callback extensions remain separate |
 | GitHub release automation | `.github/workflows/release.yml` | Tag pushes matching `v*` create a GitHub Release and upload a tagged source ZIP plus SHA-256 sidecar through the repository token; asset digest is verified on the next workflow run |
+| Portable manager binaries | `.github/workflows/portable-binaries.yml` | Clean Windows/Linux runners build and PE/ELF-check DaoMaiVM manager ZIPs, then attach SHA-256 checksums to the release; QEMU/WHPX/KVM remain host-provided dependencies |
 
 ## Canonical commands
 
