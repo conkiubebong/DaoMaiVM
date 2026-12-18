@@ -71,7 +71,7 @@ complete until their host adapters have an executable smoke test.
 
 ## Latest regression run
 
-On 2026-12-16, the Windows smoke set passed for filesystem, MCP, portable
+On 2026-12-18, the Windows smoke set passed for filesystem, MCP, portable
 targets, all architecture profiles, ISO runtime, QMP/MCP/NAT runtime, profile
 runtime, general runtime, real-system storage and workspace persistence. The
 crosvm Windows source and WHPX kernel/initramfs live probes also passed; the
