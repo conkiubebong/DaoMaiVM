@@ -93,6 +93,7 @@ def test_android_vendor_dtb_profile() -> None:
     metadata_plan = build_vm_launch_plan(metadata_image, "compatibility-backend", "tcg")
     assert "file=images/metadata.img,if=none,id=android_metadata,format=raw" in metadata_plan.args
     assert "virtio-blk-device,drive=android_metadata" in metadata_plan.args
+    assert metadata_plan.args.index("virtio-blk-device,drive=android_data") < metadata_plan.args.index("virtio-blk-device,drive=android_metadata")
 
 
 def test_small_architecture_profiles() -> None:

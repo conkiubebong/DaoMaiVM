@@ -319,13 +319,9 @@ def build_vm_launch_plan(profile: VmProfile, executable: str,
         else:
             args += ["-drive", "file=" + profile.vendor_image_path +
                      ",if=virtio,format=raw,readonly=on"]
-    if profile.metadata_image_path != "":
-        if android_generic:
-            _android_mmio_drive(args, profile.metadata_image_path,
-                                "android_metadata", "raw", False)
-        else:
-            args += ["-drive", "file=" + profile.metadata_image_path +
-                     ",if=virtio,format=raw"]
+    if profile.metadata_image_path != "" and not android_generic:
+        args += ["-drive", "file=" + profile.metadata_image_path +
+                 ",if=virtio,format=raw"]
     if profile.data_path != "":
         if android_generic:
             _android_mmio_drive(args, profile.data_path, "android_data",
@@ -333,6 +329,9 @@ def build_vm_launch_plan(profile: VmProfile, executable: str,
         else:
             args += ["-drive", "file=" + profile.data_path +
                      ",if=virtio,format=" + profile.data_format]
+    if profile.metadata_image_path != "" and android_generic:
+        _android_mmio_drive(args, profile.metadata_image_path,
+                            "android_metadata", "raw", False)
     if profile.iso_path != "":
         args += ["-cdrom", profile.iso_path]
 
