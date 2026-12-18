@@ -1,0 +1,40 @@
+"""Explicit Android boot-bundle preflight for UI and MCP diagnostics.
+
+An Android system image is storage, not a complete boot bundle.  This module
+only inspects the typed profile fields; it never mutates an image and never
+claims framework readiness.
+"""
+
+
+class AndroidBootPreflight:
+    ready: bool
+    missing: list[str]
+    reason: str
+
+    def __init__(self, ready: bool, missing: list[str], reason: str) -> None:
+        self.ready = ready
+        self.missing = missing
+        self.reason = reason
+
+
+def preflight_android_boot(profile, require_vendor_image: bool = False) -> AndroidBootPreflight:
+    """Report the minimum typed artifacts needed before Android launch."""
+    if profile.guest != "android":
+        return AndroidBootPreflight(True, [], "not_applicable")
+
+    missing: list[str] = []
+    if profile.system_image_path == "":
+        missing.append("system.img")
+    if profile.firmware_path == "":
+        missing.append("kernel")
+    if profile.initrd_path == "":
+        missing.append("ramdisk")
+    if profile.vendor_ramdisk_path == "" and profile.dtb_path != "":
+        missing.append("vendor_ramdisk")
+    if profile.vendor_ramdisk_path != "" and profile.dtb_path == "":
+        missing.append("dtb")
+    if require_vendor_image and profile.vendor_image_path == "":
+        missing.append("vendor.img")
+    if len(missing) == 0:
+        return AndroidBootPreflight(True, [], "boot_bundle_ready_for_launch_plan")
+    return AndroidBootPreflight(False, missing, "missing: " + ", ".join(missing))

@@ -8,6 +8,7 @@ host command, a shell string, or raw QMP monitor text.
 
 from tigr_json import parse_object
 from control.broker import VmBroker
+from control.android_boot_preflight import preflight_android_boot
 
 
 MCP_FRAME_LIMIT: int = 65536
@@ -58,6 +59,8 @@ def _tool_list() -> str:
         '{"name":"vm_describe","description":"Read one VM state and backend description.",' + \
         '"inputSchema":{"type":"object","properties":{"vm_id":{"type":"string"}},"required":["vm_id"],"additionalProperties":false}},' + \
         '{"name":"vm_guest_readiness","description":"Read honest host-control, boot-bundle, first-stage, framework and ADB readiness for a VM; unknown guest states are never reported as booted.",' + \
+        '"inputSchema":{"type":"object","properties":{"vm_id":{"type":"string"}},"required":["vm_id"],"additionalProperties":false}},' + \
+        '{"name":"vm_boot_preflight","description":"Explain which Android kernel, ramdisk, vendor and DTB artifacts are still missing before launch.",' + \
         '"inputSchema":{"type":"object","properties":{"vm_id":{"type":"string"}},"required":["vm_id"],"additionalProperties":false}},' + \
         '{"name":"vm_start","description":"Start the selected stopped VM through its typed launch plan.",' + \
         '"inputSchema":{"type":"object","properties":{"vm_id":{"type":"string"}},"required":["vm_id"],"additionalProperties":false}},' + \
@@ -156,6 +159,16 @@ def _guest_readiness_text(broker: VmBroker, vm_id: str) -> str:
         ',"boot_generation":' + str(readiness.boot_generation) + '}'
 
 
+def _boot_preflight_text(broker: VmBroker, vm_id: str) -> str:
+    record = broker.describe(vm_id)
+    result = preflight_android_boot(record.profile)
+    missing = "[" + ",".join([_json_string(item) for item in result.missing]) + "]"
+    return '{"guest":' + _json_string(record.profile.guest) + \
+        ',"ready":' + ("true" if result.ready else "false") + \
+        ',"reason":' + _json_string(result.reason) + \
+        ',"missing":' + missing + '}'
+
+
 def _plan_text(kind: str, executable: str, args: list[str]) -> str:
     return '{"kind":' + _json_string(kind) + ',"executable":' + _json_string(executable) + ',"args":[' + \
         ",".join([_json_string(arg) for arg in args]) + ']}'
@@ -199,6 +212,8 @@ def handle_mcp_line(line: str, broker: VmBroker) -> str:
             return _result(ident, _content(_describe_text(broker, arguments.text("vm_id", ""))))
         if name == "vm_guest_readiness":
             return _result(ident, _content(_guest_readiness_text(broker, arguments.text("vm_id", ""))))
+        if name == "vm_boot_preflight":
+            return _result(ident, _content(_boot_preflight_text(broker, arguments.text("vm_id", ""))))
         if name == "vm_pause" or name == "vm_resume" or name == "vm_reset":
             vm_id: str = arguments.text("vm_id", "")
             command: str = "stop" if name == "vm_pause" else ("cont" if name == "vm_resume" else "system_reset")
