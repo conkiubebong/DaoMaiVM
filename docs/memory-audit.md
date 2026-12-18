@@ -19,6 +19,21 @@ parsing `pipeline_v2.tg:17215` (`malformed numeric literal`) before its M5
 fixtures run. The result is therefore **BLOCKED**, not PASS, until a compatible
 source-built compiler is supplied and the official 27-program gate is rerun.
 
+The compatible source-built compiler is now available at
+`E:\github\Tigr\work\daomai-source-current.exe`. Revalidation on 2026-12-18
+passed both gates:
+
+```text
+memory_audit: single_live=12 churn_live=0 wide_shape_live=0 mmio_fixed_live=5
+memory_audit: PASS no material churn multiplier
+SUMMARY programs=27 pass=27 fail=0 known=0
+compiler_memory_gate: PASS (official 27-program ownership suite)
+```
+
+Release verification must pass this explicit compiler path (or another
+source-built compiler from the same validated Tigr revision); the installed
+0.2.29 binary remains rejected for memory-sensitive release work.
+
 ## Compiler evidence
 
 The Tigr compiler has an official memory gate at
