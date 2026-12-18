@@ -54,6 +54,7 @@ from control.storage import VmStorageSpec, clone_data_disk, clone_vm_profile, cr
 from control.storage_windows import create_cow_overlay, resize_cow_overlay
 from control.boot_images_windows import decompress_firmware_lz4, extract_android_boot, extract_vendor_boot_v3, merge_android_ramdisks
 from control.android_system_windows import android_system_boot_ready, classify_android_system_image, find_android_ap_companion, find_android_boot_companion, find_android_vendor_companion, find_android_metadata_companion
+from control.ui_input import apply_ui_input
 
 #if feature("ui-debug")
 class UiInspector:
@@ -279,6 +280,8 @@ def main() -> None:
     poll_wait: int = 50
 
     while window.poll(inp, poll_wait):
+        ui_action = ui_debug.take_action()
+        apply_ui_input(inp, ui_action)
         ui.begin_frame(inp)
         quick_start: bool = False
         quick_stop: bool = False
@@ -314,9 +317,8 @@ def main() -> None:
         requested_network: str = "nat"
         requested_interface: str = ""
         # Consume only semantic actions from the authenticated local MCP
-        # bridge. The app validates VM ids here; no arbitrary input injection
-        # reaches DaoMaiUI.
-        ui_action = ui_debug.take_action()
+        # bridge. The app validates VM ids here; bounded ui_input replay is
+        # applied only to the next UiInput frame for debug smoke/control.
         if ui_action == "manager":
             current = 0
         elif ui_action == "new_vm":

@@ -2,7 +2,7 @@ $ErrorActionPreference = "Stop"
 $source = Join-Path $PSScriptRoot "..\desktop\daomaivm_daomaiui_mcp.tg"
 if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "tracked DaoMaiVM UI MCP source is missing" }
 $text = Get-Content -LiteralPath $source -Raw
-foreach ($marker in @('"pause_vm:"', '"network_vm:"', '"resize_data_vm:"', '"clone_vm:"', 'ui_snapshot', 'ui_pick')) {
+foreach ($marker in @('"pause_vm:"', '"network_vm:"', '"resize_data_vm:"', '"clone_vm:"', 'ui_snapshot', 'ui_pick', 'ui_input', '_allowed_input')) {
     if ($text.IndexOf($marker, [StringComparison]::Ordinal) -lt 0) { throw "UI MCP source marker is missing: $marker" }
 }
 $app = Join-Path $PSScriptRoot "..\desktop\app_windows.tg"

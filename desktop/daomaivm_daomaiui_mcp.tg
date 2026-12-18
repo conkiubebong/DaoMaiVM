@@ -21,7 +21,9 @@ _TOOLS = '{"tools":[{"name":"ui_snapshot","description":"Read the DaoMaiVM manag
     '{"name":"ui_pick","description":"Pick the top-most UI hit rectangle at device-pixel coordinates.",' + \
     '"inputSchema":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"}},"required":["x","y"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},' + \
     '{"name":"ui_action","description":"Queue an allowlisted semantic manager action: select/start/stop/pause/resume/reset, SSH/ADB console request, console/logs, close, network mode, data, clone, port forwards, and nearby Android AP extraction.",' + \
-    '"inputSchema":{"type":"object","properties":{"action":{"type":"string"}},"required":["action"],"additionalProperties":false},"annotations":{"readOnlyHint":false}}]}'
+    '"inputSchema":{"type":"object","properties":{"action":{"type":"string"}},"required":["action"],"additionalProperties":false},"annotations":{"readOnlyHint":false}},' + \
+    '{"name":"ui_input","description":"Replay one bounded native UI input for debug smoke/control: click, secondary, middle, wheel, drag or key. Coordinates are device pixels and are capped.",' + \
+    '"inputSchema":{"type":"object","properties":{"kind":{"type":"string","enum":["click","secondary","middle","wheel","drag","key"]},"x":{"type":"integer"},"y":{"type":"integer"},"x2":{"type":"integer"},"y2":{"type":"integer"},"steps":{"type":"integer"},"key":{"type":"string"},"modifiers":{"type":"integer"}},"required":["kind"],"additionalProperties":false},"annotations":{"readOnlyHint":false}}]}'
 
 
 def _read_http(conn, limit: int) -> str:
@@ -126,6 +128,40 @@ def _allowed(action: str) -> bool:
     return False
 
 
+def _input_action(arguments) -> str:
+    """Convert typed MCP input arguments to one bounded app-side command."""
+    kind = arguments.text("kind", "")
+    x = arguments.integer("x", 0)
+    y = arguments.integer("y", 0)
+    if kind == "click" or kind == "secondary" or kind == "middle":
+        return "ui_input:" + kind + ":" + str(x) + ":" + str(y)
+    if kind == "wheel":
+        return "ui_input:wheel:" + str(x) + ":" + str(y)
+    if kind == "drag":
+        return ("ui_input:drag:" + str(x) + ":" + str(y) + ":" +
+                str(arguments.integer("x2", 0)) + ":" +
+                str(arguments.integer("y2", 0)) + ":" +
+                str(arguments.integer("steps", 8)))
+    if kind == "key":
+        return ("ui_input:key:" + arguments.text("key", "") + ":" +
+                str(arguments.integer("modifiers", 0)))
+    return ""
+
+
+def _allowed_input(action: str) -> bool:
+    if action.find("ui_input:") != 0 or len(action) > 192:
+        return False
+    parts = action.split(":")
+    if len(parts) < 2: return False
+    kind = parts[1]
+    if kind == "click" or kind == "secondary" or kind == "middle":
+        return len(parts) == 4
+    if kind == "wheel": return len(parts) == 4
+    if kind == "drag": return len(parts) == 7
+    if kind == "key": return len(parts) == 4 and parts[2] != ""
+    return False
+
+
 def _result(ident: str, body: str) -> str:
     return '{"jsonrpc":"2.0","id":' + ident + ',"result":' + body + "}"
 
@@ -166,6 +202,13 @@ def _handle(line: str, port: str, token: str) -> str:
         if arguments.error_code != 0:
             return _text_result(ident, "invalid pick arguments", True)
         try: return _text_result(ident, _pick(port, token, arguments.integer("x", 0), arguments.integer("y", 0)))
+        except OSError as error: return _text_result(ident, str(error), True)
+    if name == "ui_input":
+        arguments = parse_object(params.raw("arguments", "{}"))
+        action = _input_action(arguments)
+        if arguments.error_code != 0 or not _allowed_input(action):
+            return _text_result(ident, "UI input is not allowlisted", True)
+        try: return _text_result(ident, _action(port, token, action))
         except OSError as error: return _text_result(ident, str(error), True)
     if name != "ui_action": return _error(ident, -32602, "unknown tool")
     arguments = parse_object(params.raw("arguments", "{}"))

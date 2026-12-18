@@ -19,6 +19,7 @@ from control.macos_network import macos_network_interfaces
 from control.macos_pipe_process_light import DarwinPipeChild
 from control.macos_runtime_start_light import start_macos_vm_capture
 from control.profile import PortForward, VmProfile
+from control.ui_input import apply_ui_input
 
 
 #if feature("ui-debug")
@@ -78,6 +79,7 @@ def main() -> None:
         clock_ms += 16
         inp.time_ms = clock_ms
         action = ui_debug.take_action()
+        apply_ui_input(inp, action)
         if action == "new_vm" or action == "start_vm:" + profile.id:
             selected = True
             if not running: child = start_vm(manager, profile, helper)

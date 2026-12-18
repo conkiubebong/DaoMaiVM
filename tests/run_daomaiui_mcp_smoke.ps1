@@ -33,7 +33,7 @@ try {
     if ($nativeScreenshotText -notmatch '^P3\r?\n32 32\r?\n255') { throw "native DaoMaiUI MCP ui.screenshot did not return the bounded PPM frame" }
     $toolsRequest = '{"jsonrpc":"2.0","id":3,"method":"tools/list"}'
     $toolsReply = @($toolsRequest) | & $inspector 8765 daomaivm-ui
-    if (($toolsReply -join "`n") -notmatch 'ui_events' -or ($toolsReply -join "`n") -notmatch 'pause/resume/reset' -or ($toolsReply -join "`n") -notmatch 'network mode' -or ($toolsReply -join "`n") -notmatch 'clone' -or ($toolsReply -join "`n") -notmatch 'port forwards') { throw "DaoMaiUI MCP tool description did not expose manager actions or event reader" }
+    if (($toolsReply -join "`n") -notmatch 'ui_events' -or ($toolsReply -join "`n") -notmatch 'ui_input' -or ($toolsReply -join "`n") -notmatch 'pause/resume/reset' -or ($toolsReply -join "`n") -notmatch 'network mode' -or ($toolsReply -join "`n") -notmatch 'clone' -or ($toolsReply -join "`n") -notmatch 'port forwards') { throw "DaoMaiUI MCP tool description did not expose manager actions, input replay or event reader" }
     $eventsRequest = '{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"ui_events","arguments":{}}}'
     $eventsReply = @($eventsRequest) | & $inspector 8765 daomaivm-ui
     $eventsRpc = ($eventsReply -join "`n") | ConvertFrom-Json
@@ -53,6 +53,20 @@ try {
     $snapshotRequest = '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"ui_snapshot","arguments":{}}}'
     $mcpSnapshot = @($snapshotRequest) | & $inspector 8765 daomaivm-ui
     if (($mcpSnapshot -join "`n") -notmatch 'DaoMaiVM' -or ($mcpSnapshot -join "`n") -notmatch 'Manager' -or ($mcpSnapshot -join "`n") -notmatch 'selected.*VM 1') { throw "DaoMaiUI MCP snapshot did not reflect the selected VM tab" }
+    $secondaryRequest = '{"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"ui_input","arguments":{"kind":"secondary","x":100,"y":360}}}'
+    $secondaryReply = @($secondaryRequest) | & $inspector 8765 daomaivm-ui
+    if (($secondaryReply -join "`n") -notmatch 'accepted.*true') { throw "DaoMaiVM MCP secondary-click input was not accepted" }
+    Start-Sleep -Milliseconds 300
+    $menuSnapshotRequest = '{"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"ui_snapshot","arguments":{}}}'
+    $menuSnapshot = @($menuSnapshotRequest) | & $inspector 8765 daomaivm-ui
+    if (($menuSnapshot -join "`n") -notmatch 'Use NAT|Use selected LAN interface|Open SSH console') { throw "DaoMaiVM MCP secondary-click did not expose VM context menu" }
+    $menuClickRequest = '{"jsonrpc":"2.0","id":18,"method":"tools/call","params":{"name":"ui_input","arguments":{"kind":"click","x":180,"y":372}}}'
+    $menuClickReply = @($menuClickRequest) | & $inspector 8765 daomaivm-ui
+    if (($menuClickReply -join "`n") -notmatch 'accepted.*true') { throw "DaoMaiVM MCP context-menu click was not accepted" }
+    Start-Sleep -Milliseconds 300
+    $afterMenuRequest = '{"jsonrpc":"2.0","id":19,"method":"tools/call","params":{"name":"ui_snapshot","arguments":{}}}'
+    $afterMenuSnapshot = @($afterMenuRequest) | & $inspector 8765 daomaivm-ui
+    if (($afterMenuSnapshot -join "`n") -notmatch 'NAT localhost networking enabled') { throw "DaoMaiVM MCP context-menu click did not apply Use NAT" }
     $startRequest = '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"ui_action","arguments":{"action":"start_vm:vm-1"}}}'
     $startReply = @($startRequest) | & $inspector 8765 daomaivm-ui
     if (($startReply -join "`n") -notmatch 'accepted.*true') { throw "DaoMaiUI MCP start action was not accepted" }

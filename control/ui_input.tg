@@ -1,0 +1,94 @@
+"""Bounded MCP-to-UiInput replay for the debug Manager build.
+
+The native window remains the source of real input.  This helper only applies
+one short, authenticated test action before the next frame; it is not a host
+input injector and is absent from production builds because its caller is
+behind the ui-debug feature.
+"""
+
+from daomaiui.core.types import UiInput, DUI_BTN_PRIMARY, DUI_BTN_SECONDARY, DUI_BTN_MIDDLE
+
+
+_MAX_COORD = 32768
+_MAX_DRAG_STEPS = 16
+
+
+def _bounded(value: int) -> int:
+    if value < 0: return 0
+    if value > _MAX_COORD: return _MAX_COORD
+    return value
+
+
+def _button(kind: str) -> int:
+    if kind == "secondary": return DUI_BTN_SECONDARY
+    if kind == "middle": return DUI_BTN_MIDDLE
+    return DUI_BTN_PRIMARY
+
+
+def _key_value(name: str) -> int:
+    names: list[str] = ["tab", "enter", "space", "escape", "backspace",
+                        "delete", "left", "right", "up", "down", "home",
+                        "end", "page_up", "page_down"]
+    values: list[int] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+    index: int = 0
+    while index < len(names):
+        if name == names[index]: return values[index]
+        index += 1
+    if len(name) == 1:
+        code = ord(name.upper())
+        if code >= 32 and code <= 126: return code
+    return 0
+
+
+def apply_ui_input(inp: UiInput, action: str) -> bool:
+    """Apply one bounded `ui_input:*` command; return False when invalid."""
+    if action.find("ui_input:") != 0 or len(action) > 192:
+        return False
+    parts = action.split(":")
+    if len(parts) < 2:
+        return False
+    kind = parts[1]
+    try:
+        if kind == "click" or kind == "secondary" or kind == "middle":
+            if len(parts) != 4: return False
+            x = _bounded(int(parts[2]))
+            y = _bounded(int(parts[3]))
+            inp.pointer_move(x, y)
+            button = _button(kind)
+            inp.pointer_button(button, True)
+            inp.pointer_button(button, False)
+            return True
+        if kind == "wheel":
+            if len(parts) != 4: return False
+            inp.pointer_move(_bounded(int(parts[2])), _bounded(int(parts[3])))
+            inp.wheel(0, max(-32768, min(32768, int(parts[3]))))
+            return True
+        if kind == "drag":
+            if len(parts) != 7: return False
+            x1 = _bounded(int(parts[2]))
+            y1 = _bounded(int(parts[3]))
+            x2 = _bounded(int(parts[4]))
+            y2 = _bounded(int(parts[5]))
+            steps = max(1, min(_MAX_DRAG_STEPS, int(parts[6])))
+            inp.pointer_move(x1, y1)
+            inp.pointer_button(DUI_BTN_PRIMARY, True)
+            index = 1
+            while index <= steps:
+                inp.pointer_move(x1 + (x2 - x1) * index // steps,
+                                 y1 + (y2 - y1) * index // steps)
+                index += 1
+            inp.pointer_button(DUI_BTN_PRIMARY, False)
+            return True
+        if kind == "key":
+            if len(parts) != 4: return False
+            key = _key_value(parts[2].lower())
+            if key == 0: return False
+            old_modifiers = inp.modifiers
+            inp.modifiers = max(0, min(15, int(parts[3])))
+            inp.key(key, True)
+            inp.key(key, False)
+            inp.modifiers = old_modifiers
+            return True
+    except Exception:
+        return False
+    return False
