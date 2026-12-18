@@ -39,6 +39,20 @@ if (-not (Test-Path -LiteralPath (Join-Path $avdHome ($avdName + ".ini")) -PathT
     Write-Output "android_generic_boot_smoke: SKIP (AVD registration unavailable: $avdName)"
     exit 0
 }
+$configPath = Join-Path $avdHome ($avdName + ".avd\config.ini")
+if (Test-Path -LiteralPath $configPath -PathType Leaf) {
+    $configText = Get-Content -LiteralPath $configPath -Raw
+    $cpuMatch = [regex]::Match($configText, '(?m)^hw\.cpu\.arch=(.+)$')
+    $hostArch = $env:PROCESSOR_ARCHITEW6432
+    if ([string]::IsNullOrWhiteSpace($hostArch)) { $hostArch = $env:PROCESSOR_ARCHITECTURE }
+    if ($cpuMatch.Success -and ($cpuMatch.Groups[1].Value.Trim() -eq "arm64" -or
+            $cpuMatch.Groups[1].Value.Trim() -eq "aarch64") -and
+            ($hostArch -eq "AMD64" -or $hostArch -eq "x86_64" -or $hostArch -eq "x86")) {
+        Write-Output ("android_generic_boot_smoke: SKIP (AVD architecture " +
+            $cpuMatch.Groups[1].Value.Trim() + " requires a matching ARM64 host; host=" + $hostArch + ")")
+        exit 0
+    }
+}
 
 New-Item -ItemType Directory -Force -Path (Split-Path $marker) | Out-Null
 Remove-Item -LiteralPath $marker,$stdout,$stderr -Force -ErrorAction SilentlyContinue
