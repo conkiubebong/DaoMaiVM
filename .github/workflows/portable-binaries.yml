@@ -38,21 +38,19 @@ jobs:
       - name: Download Windows Tigr compiler
         if: runner.os == 'Windows'
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           New-Item -ItemType Directory -Force -Path compiler-bin | Out-Null
-          gh release download $env:TIGR_RELEASE --repo conkiubebong/Tigr --pattern '*-windows-x64-embeddable.zip' --dir compiler-bin
-          Expand-Archive (Get-ChildItem compiler-bin/*.zip).FullName compiler-bin/home
+          $compilerZip = Join-Path $env:RUNNER_TEMP 'tigr-windows-x64-embeddable.zip'
+          $compilerVersion = ($env:TIGR_RELEASE).TrimStart('v')
+          Invoke-WebRequest -Uri "https://github.com/conkiubebong/Tigr/releases/download/$env:TIGR_RELEASE/tigr-$compilerVersion-windows-x64-embeddable.zip" -OutFile $compilerZip
+          Expand-Archive $compilerZip compiler-bin/home
           "DAOMAI=$((Resolve-Path compiler-bin/home/daomai.exe).Path)" >> $env:GITHUB_ENV
       - name: Download Linux Tigr compiler
         if: runner.os == 'Linux'
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p compiler-bin/home
-          gh release download "$TIGR_RELEASE" --repo conkiubebong/Tigr --pattern '*-linux-x64.tar.gz' --dir compiler-bin
-          tar -xzf compiler-bin/*-linux-x64.tar.gz -C compiler-bin/home
+          curl --fail --location --retry 3 "https://github.com/conkiubebong/Tigr/releases/download/${TIGR_RELEASE}/tigr-${TIGR_RELEASE#v}-linux-x64.tar.gz" -o compiler-bin/tigr-linux-x64.tar.gz
+          tar -xzf compiler-bin/tigr-linux-x64.tar.gz -C compiler-bin/home
           echo "DAOMAI=$PWD/compiler-bin/home/daomai" >> "$GITHUB_ENV"
           chmod +x compiler-bin/home/daomai
       - name: Install locked Tigr modules
@@ -61,11 +59,21 @@ jobs:
           $names = @('tigr_daomaidbt', 'tigr_elf', 'tigr_process', 'tigr_net', 'tigr_json', 'tigr_base64', 'tigr_sha256', 'tigr_fs', 'tigr_win32', 'tigr_task', 'tigr_system', 'tigr_lock', 'tigr_lz4')
           $lock = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'tigr.modules.lock') -Raw
           foreach ($name in $names) {
-            $pattern = '(?s)\[\[package\]\]\s*name = "' + [regex]::Escape($name) + '".*?url = "([^"]+)"'
+            $pattern = '(?s)\[\[package\]\]\s*name = "' + [regex]::Escape($name) + '".*?url = "([^"]+)".*?sha256 = "([^"]+)"'
             $match = [regex]::Match($lock, $pattern)
             if (-not $match.Success) { throw "Locked URL is missing for $name" }
-            & $env:DAOMAI install -y $match.Groups[1].Value
-            if ($LASTEXITCODE -ne 0) { throw "Tigr module installation failed: $name" }
+            $url = $match.Groups[1].Value
+            if ($url.StartsWith('https://api.github.com/')) {
+              $asset = Invoke-RestMethod -Uri $url -Headers @{ Accept = 'application/vnd.github+json'; 'User-Agent' = 'DaoMaiVM-release' }
+              $url = $asset.browser_download_url
+            }
+            $zip = Join-Path $env:RUNNER_TEMP ($name + '.zip')
+            Invoke-WebRequest -Uri $url -OutFile $zip
+            $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
+            if ($hash -ne $match.Groups[2].Value.ToLowerInvariant()) { throw "Tigr module checksum mismatch: $name" }
+            $moduleRoot = Join-Path (Join-Path $env:GITHUB_WORKSPACE 'modules') $name
+            New-Item -ItemType Directory -Force -Path $moduleRoot | Out-Null
+            Expand-Archive -LiteralPath $zip -DestinationPath $moduleRoot -Force
           }
           $uiUrl = 'https://github.com/conkiubebong/tigr_daomaiui/releases/download/v0.3.24/tigr_daomaiui-v0.3.24.zip'
           $uiZip = Join-Path $env:RUNNER_TEMP 'tigr_daomaiui-v0.3.24.zip'
