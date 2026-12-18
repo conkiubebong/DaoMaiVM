@@ -7,7 +7,12 @@ if ($ModuleRoot -eq "") {
 }
 $file = Join-Path (Join-Path (Join-Path $ModuleRoot "tigr_net") "linux") "sys.tg"
 if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
-    throw "tigr_net Linux module was not installed: $file"
+    $file = Get-ChildItem -LiteralPath $ModuleRoot -Recurse -File -Filter "sys.tg" |
+        Where-Object { $_.FullName -match '[\\/]linux[\\/]sys\.tg$' } |
+        Select-Object -First 1 -ExpandProperty FullName
+}
+if (-not $file) {
+    throw "tigr_net Linux module was not installed under $ModuleRoot"
 }
 $text = Get-Content -LiteralPath $file -Raw
 if ($text.Contains("def _l_clock_gettime(clock: i32, ts: list[int]) -> i32:")) {

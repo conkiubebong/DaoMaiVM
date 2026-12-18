@@ -7,7 +7,12 @@ if ($ModuleRoot -eq "") {
 }
 $file = Join-Path (Join-Path $ModuleRoot "posix") "__init__.tg"
 if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
-    throw "tigr_posix Linux module was not installed: $file"
+    $file = Get-ChildItem -LiteralPath $ModuleRoot -Recurse -File -Filter "__init__.tg" |
+        Where-Object { $_.FullName -match '[\\/]posix[\\/]__init\.tg$' } |
+        Select-Object -First 1 -ExpandProperty FullName
+}
+if (-not $file) {
+    throw "tigr_posix Linux module was not installed under $ModuleRoot"
 }
 $text = (Get-Content -LiteralPath $file -Raw).Replace("`r`n", "`n")
 if ($text.Contains("def _c_clock_gettime(clock: i32, ts: list[int]) -> i32:")) {
