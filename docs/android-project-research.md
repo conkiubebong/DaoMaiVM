@@ -16,6 +16,31 @@ the projects below are references or optional backend components only.
 | [Vetro](https://github.com/1vcian/Vetro) | Full-system ARM64 Android, a `virt`-style board, GIC/timer/UART/virtio layout, ADB channel, and WebAssembly/native split | **Architecture study only unless AGPL-3.0 obligations are explicitly accepted.** Do not copy code into the core product by default. |
 | [Gfxstream](https://github.com/google/gfxstream) | Android graphics streaming and host/guest GPU integration | **Later graphics plugin.** Keep it out of the first bootable vertical slice; verify the exact license of each imported component before reuse. |
 
+### Rust backend candidate: simee
+
+The local read-only research checkout is pinned at `work/research/simee`
+commit `aa983a0`. Its published project is Apache-2.0 and is the closest match
+found so far for DaoMaiVM's Android-only fast path: it has a Rust VMM, an x86_64
+Windows WHPX crate, arm64 KVM/HVF paths, Android system-image/AVD handling,
+per-AVD writable data, in-memory copy-on-write system/vendor storage, user-mode
+NAT with port redirection, ADB, and an MCP command surface.
+
+The useful boundary is `emu-vmm` plus the Android launcher contract, not the
+whole workspace. DaoMaiVM should invoke a separately versioned backend through
+typed argv/JSON and consume its readiness evidence. The existing Tigr manager,
+storage profile and DaoMaiUI remain the product boundary; no simee source is
+copied into the core.
+
+The candidate is not yet a shipped DaoMaiVM backend. The checkout requires a
+Rust toolchain that is not installed on the current Windows host, and no
+Windows build or boot smoke has therefore been claimed here. Before promotion,
+the backend must pass: build on the target Windows toolchain, boot a known-good
+generic ARM64 Android image to `sys.boot_completed=1`, preserve an external
+read-only system image across two independent data profiles, exercise ADB and
+LAN redirection, stop/restart cleanly, and pass the existing memory/process
+leak gates. A Samsung phone `system.img` remains a separate compatibility case;
+the AVD contract cannot be assumed from Treble alone.
+
 ## What should be ported first
 
 ### 2026-12-16 source audit
