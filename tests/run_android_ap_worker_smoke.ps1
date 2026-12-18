@@ -1,6 +1,14 @@
 $ErrorActionPreference = "Stop"
-$archive = "C:\Users\Admin\Downloads\SAMFW.COM_SM-G990E_XXV_G990EXXSIGYI3_fac\AP_G990EXXSIGYI3_G990EXXSIGYI3_MQB100871117_REV01_user_low_ship_MULTI_CERT_meta_OS15.tar"
-if (-not (Test-Path -LiteralPath $archive)) {
+$archiveCandidates = @()
+if ($env:DAOMAIVM_ANDROID_AP_ARCHIVE -ne "") {
+    $archiveCandidates += $env:DAOMAIVM_ANDROID_AP_ARCHIVE
+}
+$archiveCandidates += @(
+    "C:\Users\Admin\Downloads\SAMFW.COM_SM-G990E_XXV_G990EXXSIGYI3_fac\AP_G990EXXSIGYI3_G990EXXSIGYI3_MQB100871117_REV01_user_low_ship_MULTI_CERT_meta_OS15.tar",
+    "C:\Users\Admin\Downloads\SAMFW.COM_SM-G990E_XXV_G990EXXSIGYI3_fac\AP_G990E_DaoMai_v1.0.70.tar"
+)
+$archive = $archiveCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+if ($null -eq $archive) {
     Write-Output "android_ap_worker_smoke: skipped (AP tar unavailable)"
     exit 0
 }
