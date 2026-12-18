@@ -24,12 +24,17 @@ class Machine:
     cpu: Cpu
     irq_sources: list[Callable[[], bool]]
     tick_sources: list[Callable[[], None]]
+    # `GuestMemory.map_mmio` retains callback closures for the life of the
+    # process and has no unmap operation. Keep the ownership boundary explicit
+    # so an accidental remap cannot grow that retained callback set forever.
+    mmio_ranges: list[tuple[u32, u32]]
 
     def __init__(self, ram_size: int, entry: u32) -> None:
         self.mem = GuestMemory(ram_size)
         self.cpu = Cpu(self.mem, entry)
         self.irq_sources = []
         self.tick_sources = []
+        self.mmio_ranges = []
 
     def load_flat(self, data: list[u8], base: u32) -> None:
         """Copy a flat guest binary image into RAM at `base`."""
@@ -44,7 +49,19 @@ class Machine:
     ) -> None:
         """Map a device's `read`/`write` over `[base, base + size)`. See core/devices.tg and
         docs/devices.md."""
+        if size == u32(0):
+            raise ValueError("MMIO size must be positive")
+        end: u32 = base + size
+        if end <= base:
+            raise ValueError("MMIO range overflows guest address space")
+        i: int = 0
+        while i < len(self.mmio_ranges):
+            existing = self.mmio_ranges[i]
+            if base < existing[1] and existing[0] < end:
+                raise ValueError("MMIO range overlaps an existing mapping")
+            i += 1
         self.mem.map_mmio(base, size, read, write)
+        self.mmio_ranges.append((base, end))
 
     def add_irq_source(self, asserted: Callable[[], bool]) -> None:
         """Register a level-triggered interrupt line: `asserted()` is checked before every
