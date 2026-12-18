@@ -11,10 +11,10 @@ if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
 }
 $text = Get-Content -LiteralPath $file -Raw
 $old = '@extern("C", dll="kernel32.dll")' + "`r`n" +
-       'def QueryPerformanceCounter(out: int) -> i32:' + "`r`n" +
+       'def QueryPerformanceCounter(out: list[int]) -> i32:' + "`r`n" +
        '    pass' + "`r`n`r`n" +
        '@extern("C", dll="kernel32.dll")' + "`r`n" +
-       'def QueryPerformanceFrequency(out: int) -> i32:' + "`r`n" +
+       'def QueryPerformanceFrequency(out: list[int]) -> i32:' + "`r`n" +
        '    pass'
 $new = '@extern("C", dll="kernel32.dll")' + "`r`n" +
        'def GetTickCount64() -> int:' + "`r`n" +
@@ -22,21 +22,17 @@ $new = '@extern("C", dll="kernel32.dll")' + "`r`n" +
 $oldMethods = @'
 def dui_win32_ticks() -> int:
     """`QueryPerformanceCounter` ticks."""
-    t: int = mem.alloc(16)
+    t: list[int] = [0]
     QueryPerformanceCounter(t)
-    value: int = mem.read_i64(t)
-    mem.free(t)
-    return value
+    return t[0]
 
 
 def dui_win32_ticks_per_second() -> int:
-    f: int = mem.alloc(16)
+    f: list[int] = [0]
     QueryPerformanceFrequency(f)
-    value: int = mem.read_i64(f)
-    mem.free(f)
-    if value <= 0:
+    if f[0] <= 0:
         return 1
-    return value
+    return f[0]
 '@
 $newMethods = @'
 def dui_win32_ticks() -> int:
@@ -62,5 +58,6 @@ if (-not $normalized.Contains($oldMethodsNormalized)) {
     throw "DaoMaiUI Win32 clock methods do not match the audited v0.2.31 compatibility shape"
 }
 $normalized = $normalized.Replace($oldMethodsNormalized, $newMethods.Replace("`r`n", "`n"))
+$normalized = $normalized.Replace('QueryPerformanceCounter', 'GetTickCount64')
 Set-Content -LiteralPath $file -Value $normalized -NoNewline
 Write-Output "daomaiui_compiler_compat: PASS"
