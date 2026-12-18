@@ -1,5 +1,6 @@
 param(
     [string]$Daomai = "daomai",
+    [Alias("Compiler")]
     [string]$MemoryCompiler = "",
     [string]$RuntimePath = ""
 )
@@ -25,9 +26,20 @@ function Get-Live([string]$source) {
     }
     $ErrorActionPreference = $oldErrorAction
     if ($LASTEXITCODE -ne 0) { throw "memory workload failed: $source`n$text" }
-    $match = [regex]::Match($text, "mem: alloc=(\d+) free=(\d+) live=(-?\d+)")
-    if (-not $match.Success) { throw "memory counters missing: $source`n$text" }
-    return [int64]$match.Groups[3].Value
+    # A workload may print informational memory-related lines before the final
+    # counters.  Always parse the last complete `mem:` record and return only
+    # its live field; returning a Match/pipeline value here can be coerced by
+    # PowerShell into unrelated numeric output from the workload.
+    $memoryRecords = [regex]::Matches($text, "mem: alloc=(\d+) free=(\d+) live=(-?\d+)(?:\s|$)")
+    if ($memoryRecords.Count -eq 0) { throw "memory counters missing: $source`n$text" }
+    $match = $memoryRecords[$memoryRecords.Count - 1]
+    $liveText = $match.Groups[3].Value
+    $live = 0L
+    if (-not [int64]::TryParse($liveText, [Globalization.NumberStyles]::Integer,
+            [Globalization.CultureInfo]::InvariantCulture, [ref]$live)) {
+        throw "memory live counter is not an integer: $source`n$liveText"
+    }
+    return $live
 }
 
 $single = Get-Live (Join-Path $root "tests/test_manager.tg")
