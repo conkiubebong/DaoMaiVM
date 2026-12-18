@@ -15,7 +15,10 @@ jobs:
     # This is a real Darwin compile gate. It is not a claim that the guest
     # lifecycle is complete; that still needs a signed entitlement and an IPSW
     # installation smoke on an Apple Silicon host.
-    runs-on: macos-14
+    # macos-14 was retired by GitHub in November 2026. `macos-15` is the
+    # supported Apple Silicon runner and keeps this a real Darwin compile
+    # gate rather than silently falling back to a cross-build.
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
