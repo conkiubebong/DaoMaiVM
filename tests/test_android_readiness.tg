@@ -1,0 +1,35 @@
+from control.android_readiness import parse_android_guest_evidence
+
+
+stopped = parse_android_guest_evidence("", "", 0)
+assert stopped.claim == "control_only"
+assert stopped.first_stage == "not_observed"
+assert stopped.framework == "not_observed"
+assert stopped.adb == "not_observed"
+
+first_stage = parse_android_guest_evidence("init first stage started\nzygote-start\n", "0", 1)
+assert first_stage.claim == "first_stage_only"
+assert first_stage.first_stage == "observed"
+assert first_stage.framework == "not_observed"
+assert first_stage.boot_generation == 1
+
+failed = parse_android_guest_evidence(
+    "init first stage started\nCould not find android.hardware.boot.IBootControl/default\n",
+    "0", 2)
+assert failed.claim == "first_stage_only"
+assert failed.framework == "failed"
+assert "serial:boot-control-failure" in failed.evidence
+
+ready = parse_android_guest_evidence("zygote-start\n", "1", 3)
+assert ready.claim == "framework_ready"
+assert ready.framework == "ready"
+assert ready.adb == "ready"
+assert ready.boot_generation == 3
+
+invalid = False
+try:
+    parse_android_guest_evidence("", "", -1)
+except ValueError:
+    invalid = True
+assert invalid
+print("test_android_readiness: ok")

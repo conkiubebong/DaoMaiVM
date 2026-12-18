@@ -157,3 +157,12 @@ immutable and exposes the missing capabilities through preflight/readiness
 status. Any future host backend should remain an optional process/package with
 its source and license notices preserved; it must not be copied into the core
 VM manager or presented as a universal Treble runtime.
+
+The pure parser in `control/android_readiness.tg` is the shared evidence
+contract for the next probe integration. It accepts bounded serial text,
+`sys.boot_completed` output and a boot generation, and can only produce
+`control_only`, `first_stage_only` or `framework_ready` from explicit evidence.
+The BootControl failure path is classified as `first_stage_only` plus
+`framework=failed`; it never upgrades a QMP/control-only process to a guest
+framework claim. `tests/test_android_readiness.tg` covers stopped/no-evidence,
+first-stage, BootControl failure, ADB framework-ready and generation guards.
