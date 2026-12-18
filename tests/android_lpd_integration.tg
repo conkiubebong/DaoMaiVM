@@ -1,0 +1,53 @@
+from control.android_lpd import has_logical_partition, logical_partition_names
+
+def put16(out: list[int], value: int) -> None:
+    out.append(value & 255)
+    out.append((value >> 8) & 255)
+
+def put32(out: list[int], value: int) -> None:
+    out.append(value & 255)
+    out.append((value >> 8) & 255)
+    out.append((value >> 16) & 255)
+    out.append((value >> 24) & 255)
+
+def put64(out: list[int], value: int) -> None:
+    put32(out, value)
+    put32(out, value >> 32)
+
+data: list[int] = []
+put32(data, 0x414C5030)
+put16(data, 10)
+put16(data, 0)
+put32(data, 128)
+for _ in range(32): data.append(0)
+put32(data, 76)
+for _ in range(32): data.append(0)
+put32(data, 0)
+put32(data, 1)
+put32(data, 52)
+put32(data, 52)
+put32(data, 1)
+put32(data, 24)
+put32(data, 0)
+put32(data, 0)
+put32(data, 0)
+put32(data, 0)
+put32(data, 0)
+put32(data, 0)
+for _ in range(36): data.append(0)
+name = "system"
+for i in range(len(name)): data[128 + i] = ord(name[i])
+put32(data, 0)
+put32(data, 0)
+put32(data, 1)
+put32(data, 0)
+put64(data, 1644328)
+put32(data, 0)
+put64(data, 2048)
+put32(data, 0)
+names = logical_partition_names(data)
+if len(names) != 1 or names[0] != "system":
+    raise ValueError("DaoMaiVM Android LP integration failed")
+if not has_logical_partition(data, "system"):
+    raise ValueError("DaoMaiVM Android LP lookup failed")
+print("android_lpd_integration: PASS")
