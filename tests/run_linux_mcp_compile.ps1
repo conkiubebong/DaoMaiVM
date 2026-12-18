@@ -1,4 +1,15 @@
 $ErrorActionPreference = "Stop"
+# Keep the standalone Linux gate on the same audited clock_gettime compatibility
+# contract as the portable-binary workflow. The public tigr_posix, tigr_fs and
+# tigr_net releases use the legacy raw-pointer shape, while the current Tigr
+# runtime uses the bounded list shape.
+$root = Split-Path $PSScriptRoot -Parent
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root "tools\apply_linux_tigr_posix_compat.ps1")
+if ($LASTEXITCODE -ne 0) { throw "Linux tigr_posix compatibility patch failed" }
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root "tools\apply_linux_tigr_fs_compat.ps1")
+if ($LASTEXITCODE -ne 0) { throw "Linux tigr_fs compatibility patch failed" }
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root "tools\apply_linux_tigr_net_compat.ps1")
+if ($LASTEXITCODE -ne 0) { throw "Linux tigr_net compatibility patch failed" }
 daomai build desktop/mcp_linux.tg --target linux-x64 --path . --path modules\tigr_fs --path modules\tigr_process --path modules\tigr_posix --path modules\tigr_json -o work/daomaivm-mcp-linux
 if ($LASTEXITCODE -ne 0) { throw "Linux MCP companion build failed" }
 daomai build tests/linux_mcp_compile.tg --target linux-x64 --path . --path modules\tigr_fs --path modules\tigr_process --path modules\tigr_posix --path modules\tigr_json -o work/linux_mcp_compile

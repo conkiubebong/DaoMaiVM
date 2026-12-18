@@ -69,8 +69,14 @@ v0.3.2`. The public module declared `clock_gettime` with an integer pointer,
 while Tigr `v0.2.31`'s Linux runtime owns the same libc symbol with a
 `list[int]` buffer. The patch changes the two monotonic-clock helpers to that
 buffer contract, preventing duplicate-extern rejection while preserving the
-millisecond/microsecond results. Release `v0.1.96` compiled and published the
-Linux ELF after this compatibility gate.
+millisecond/microsecond results. The Linux MCP/portable gate also applies the
+matching `tools/apply_linux_tigr_posix_compat.ps1` and
+`tools/apply_linux_tigr_fs_compat.ps1` patches because those public modules
+expose the same libc symbol with the legacy pointer shape. Each patch is
+shape-checked and idempotent; the standalone Linux gate applies all three
+before building so regression runs cannot diverge from the release workflow.
+Release `v0.1.96` compiled and published the Linux ELF after this compatibility
+gate.
 
 The Android boot-bundle diagnostic is product-owned at
 `control/android_boot_preflight.tg`. It is intentionally a small typed module,
