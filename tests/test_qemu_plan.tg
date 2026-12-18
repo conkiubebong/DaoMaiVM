@@ -61,6 +61,10 @@ def test_android_kernel_profile() -> None:
     plan = build_vm_launch_plan(profile, "compatibility-backend", "tcg")
     assert "-kernel" in plan.args
     assert "-bios" not in plan.args
+    assert "-append" in plan.args
+    android_append = plan.args[plan.args.index("-append") + 1]
+    assert "androidboot.zygote=zygote64" in android_append
+    assert "androidboot.hardware=ranchu" in android_append
 
 
 def test_android_vendor_dtb_profile() -> None:
@@ -71,6 +75,7 @@ def test_android_vendor_dtb_profile() -> None:
         "images/merged-ramdisk.img", "images/vendor-ramdisk.img", "images/vendor.dtb")
     plan = build_vm_launch_plan(profile, "compatibility-backend", "tcg")
     assert plan.args[plan.args.index("-dtb") + 1] == "images/vendor.dtb"
+    assert "androidboot.zygote=zygote64" in plan.args[plan.args.index("-append") + 1]
     vendor_image = VmProfile(
         "android-vendor-image", "Android vendor image", "aarch64", "virt", 512, 1,
         "", "", "raw", "images/Image", "none", "", "", [], "android", "",
