@@ -15,9 +15,20 @@ cargo build --manifest-path native/android-sparse-stream/Cargo.toml \
 
 The helper refuses to overwrite an existing target, limits logical output to
 16 GiB, removes an incomplete target after an error, and supports raw, fill,
-don't-care and CRC sparse chunks. It does not parse Android logical partition
-metadata; the existing bounded `tigr_android_lpd` preflight remains the
-authority for that step.
+don't-care and CRC sparse chunks. The existing bounded `tigr_android_lpd`
+preflight remains the authority for the UI metadata report. It also supports
+streaming extraction from a
+raw Android `super` image without mounting it:
+
+```text
+daomaivm-android-sparse-stream.exe extract super.raw.img vendor vendor.raw.img
+```
+
+The `extract` subcommand reads liblp geometry/tables, accepts only a validated
+partition name, supports linear and zero extents, and keeps the same 16 GiB
+output limit and fixed buffer. It is suitable for Samsung AP images where
+`vendor` and `product` are logical partitions inside `super`, not standalone
+files.
 
 The Tigr worker remains available for small compatibility tests, but it is not
 safe for multi-gigabyte sparse conversion: a real 11.43 GiB conversion grew
