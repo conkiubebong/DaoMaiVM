@@ -83,8 +83,12 @@ jobs:
         if: runner.os == 'Linux'
         shell: pwsh
         run: |
+          & (Join-Path $env:GITHUB_WORKSPACE 'tools/apply_linux_tigr_posix_compat.ps1')
+          if (-not $?) { throw 'Linux tigr_posix compatibility patch failed' }
+          & (Join-Path $env:GITHUB_WORKSPACE 'tools/apply_linux_tigr_fs_compat.ps1')
+          if (-not $?) { throw 'Linux tigr_fs compatibility patch failed' }
           & (Join-Path $env:GITHUB_WORKSPACE 'tools/apply_linux_tigr_net_compat.ps1')
-          if (-not $?) { throw 'Linux Tigr module compatibility patch failed' }
+          if (-not $?) { throw 'Linux tigr_net compatibility patch failed' }
       - name: Install DaoMaiUI release module
         shell: pwsh
         run: |
