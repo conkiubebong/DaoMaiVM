@@ -127,6 +127,20 @@ source tree.
 
 ## DaoMaiVM resource hardening
 
+### Large Android sparse conversion gate (2026-12-18)
+
+The existing Tigr sparse worker is bounded per call but is not safe for a
+multi-gigabyte real sparse image: converting the 11.43 GiB logical Samsung
+`super` image grew its private working set to about 5.48 GiB before it was
+stopped. The source-built compiler did not change that result, so this is not
+treated as a compiler-only regression.
+
+`native/android-sparse-stream` now provides the bounded Rust path. The same
+conversion completed with a roughly 2.9 MiB RSS and a fixed 1 MiB I/O buffer;
+the helper has a 16 GiB logical-output limit and deletes incomplete targets.
+Until its Windows binary is packaged by the native distribution gate, the UI
+must not route arbitrary multi-gigabyte sparse images through the Tigr worker.
+
 The VM layer now:
 
 - drains `ProcChild` after `kill` until the native child is reaped;
