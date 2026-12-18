@@ -5,10 +5,15 @@ from control.manager import VmManager
 from control.macos_pipe_process_light import DarwinPipeChild, spawn_capture
 from control.profile import VmLaunchPlan
 from control.profile import validate_profile
+from control.launch import build_resolved_launch_plan
 
 
 def _plan(record, executable: str) -> VmLaunchPlan:
     profile = record.profile
+    if record.resolution.backend == "host-native":
+        return build_resolved_launch_plan(profile, "host-native", executable,
+                                          record.resolution.acceleration,
+                                          profile.qmp_path)
     args: list[str] = ["-name", profile.name, "-machine", profile.machine,
                        "-m", str(profile.memory_mb), "-smp", str(profile.cpus), "-nodefaults"]
     if record.resolution.acceleration != "": args += ["-accel", record.resolution.acceleration]

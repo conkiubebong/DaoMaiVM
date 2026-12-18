@@ -74,6 +74,11 @@ def resolve_backend(guest: str, guest_arch: str, image_kind: str,
     native platform backend explicitly owns them.
     """
     if guest == "macos" and image_kind == "ipsw":
+        if (host.os_name == "macos" and host.arch == "aarch64" and
+                host.has_apple_virtualization):
+            return BackendResolution("host-native", "apple-virtualization",
+                                    "native Apple Silicon restore backend",
+                                    True)
         return BackendResolution("", "",
                                 "macOS IPSW requires a native Apple Silicon guest backend; import is supported but start is not available on this host",
                                 False)
