@@ -58,6 +58,14 @@ try {
         }
         Start-Sleep -Seconds 5
     }
+    if ($process.HasExited -and -not $ready) {
+        $detail = Get-Content -LiteralPath $stderr -Raw -ErrorAction SilentlyContinue
+        if ($null -eq $detail) { $detail = "" } else { $detail = $detail.Trim() }
+        if ($detail -eq "") { $detail = Get-Content -LiteralPath $stdout -Raw -ErrorAction SilentlyContinue }
+        if ($null -eq $detail) { $detail = "" } else { $detail = $detail.Trim() }
+        if ($detail.Length -gt 500) { $detail = $detail.Substring($detail.Length - 500) }
+        throw "Android emulator exited before ADB became ready (code=$($process.ExitCode)): $detail"
+    }
     if (-not $ready) { throw "Android generic AVD did not reach ADB within 240 seconds" }
 
     $boot = ""
