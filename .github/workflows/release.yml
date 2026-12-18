@@ -29,3 +29,11 @@ jobs:
         run: |
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "DaoMaiVM $TAG"
           gh release upload "$TAG" "DaoMaiVM-${TAG}-source.zip" "DaoMaiVM-${TAG}-source.zip.sha256" --repo "$GITHUB_REPOSITORY" --clobber
+
+  portable:
+    needs: release
+    permissions:
+      contents: write
+    uses: ./.github/workflows/portable-binaries.yml
+    with:
+      tag: ${{ github.ref_name }}
