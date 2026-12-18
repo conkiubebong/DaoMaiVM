@@ -211,6 +211,19 @@ def android_avd_no_snapshot() -> bool:
     return value == "1" or value.lower() == "true" or value.lower() == "yes"
 
 
+def android_avd_boot_timeout_seconds() -> int:
+    """Allow slow first-boot AVDs without weakening the readiness contract."""
+    value = proc_getenv("DAOMAIVM_ANDROID_BOOT_TIMEOUT_SECONDS")
+    if value == "": return 420
+    try:
+        parsed: int = int(value)
+        if parsed < 30: return 30
+        if parsed > 900: return 900
+        return parsed
+    except Exception:
+        return 420
+
+
 def android_avd_port() -> int:
     value: str = proc_getenv("DAOMAIVM_ANDROID_EMULATOR_PORT")
     if value == "": return 5560
