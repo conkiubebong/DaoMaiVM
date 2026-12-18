@@ -66,6 +66,7 @@ try {
         "run_android_sparse_worker_large_guard.ps1",
         "run_android_adb_worker_smoke.ps1",
         "run_android_ap_worker_smoke.ps1",
+        "run_external_android_system_smoke.ps1",
         "run_real_android_import_windows.ps1",
         "run_launcher_smoke.ps1",
         "benchmark_startup.ps1",
