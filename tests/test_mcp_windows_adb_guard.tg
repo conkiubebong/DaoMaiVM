@@ -1,0 +1,30 @@
+from control.backend import HostCapabilities
+from control.manager import VmManager
+from control.mcp_windows_protocol import handle_windows_mcp_line
+from control.mcp_windows_runtime import WindowsMcpRuntime
+from control.profile import VmProfile
+from control.broker import VmBroker
+
+
+host = HostCapabilities("windows", "x86_64", False, False, True,
+                        False, False, False, False)
+profile = VmProfile("android-guard", "Android guard", "aarch64", "virt",
+                    512, 1, "", "", "raw", "", "nat", "", "",
+                    [], "android")
+manager = VmManager()
+manager.register(profile, host, "android", "raw", False, True)
+broker = VmBroker(manager)
+runtime = WindowsMcpRuntime(manager, "android-guard")
+request = '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"vm_adb_exec","arguments":{"vm_id":"android-guard","serial":"emulator-5564","command":"getprop sys.boot_completed"}}}'
+
+stopped = handle_windows_mcp_line(request, broker, runtime)
+assert stopped.find("Android VM must be running for ADB") >= 0
+assert stopped.find("isError") >= 0
+
+manager.start_requested("android-guard")
+manager.process_started("android-guard")
+not_ready = handle_windows_mcp_line(request, broker, runtime)
+assert not_ready.find("Android guest ADB is not ready") >= 0
+assert not_ready.find("isError") >= 0
+
+print("test_mcp_windows_adb_guard: ok")
