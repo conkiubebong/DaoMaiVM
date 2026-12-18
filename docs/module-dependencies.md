@@ -30,6 +30,24 @@ copies them into the installed module, makes a timestamped backup, and invokes
 pass that gate before the `ui-debug` build is allowed to claim `ui_pick`
 support.
 
+## v0.3.22 archive audit
+
+On 2026-12-18 the local `tigr_daomaiui-v0.3.22.zip` was rehashed and matched
+the published entry exactly:
+
+```text
+18b3ddbc3cebad9108a21ea9e7925c8abd42680813b0c967a20ed31782818668
+```
+
+The ZIP's embedded `update.json` is stale (`latest=v0.3.21` and no `v0.3.22`
+entry). This is recorded as metadata drift, not a hash failure. The project
+lock remains at v0.3.24 because the current Manager overlay requires the newer
+`UiDebugServer.poll_frame` contract; compiling the v0.3.22 module produced
+duplicate inspector definitions, conflicting Win32 timer externs and no
+`poll_frame`. The standalone v0.3.22 native MCP still passed initialize and
+tools/list, so the archive is usable as an independently verified historical
+MCP artifact but is not a compatible DaoMaiVM UI lock candidate.
+
 The DaoMaiVM-owned UI MCP companion is tracked at
 `desktop/daomaivm_daomaiui_mcp.tg`; it keeps the semantic manager-action
 extension (`pause/resume/reset`, network, data, clone and `ui_pick` actions)
