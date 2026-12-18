@@ -37,8 +37,9 @@ jobs:
       - name: Verify embedded entitlement
         working-directory: native/macos-helper
         run: |
-          codesign -d --entitlements :- target/release/daomaivm-native-host-helper 2>/tmp/daomaivm-entitlements.plist
-          grep -q "com.apple.security.virtualization" /tmp/daomaivm-entitlements.plist
+          entitlements="$(codesign -d --entitlements :- target/release/daomaivm-native-host-helper 2>&1)"
+          printf '%s\n' "$entitlements"
+          printf '%s\n' "$entitlements" | grep -q "com.apple.security.virtualization"
       - name: Run Darwin protocol smoke
         working-directory: native/macos-helper
         run: |
