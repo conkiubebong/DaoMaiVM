@@ -18,10 +18,10 @@ gates.
 | Cloud Hypervisor specialized backend | Source-built Linux binary plus version/API/kernel probe | PASS source/API; live start requires KVM |
 | Fast launch preflight | `run_daomaivm.ps1 -Doctor` checks compiler, manifest, overlay and paths | PASS |
 | Linux lifecycle | WSL process/QMP/MCP smoke and Linux Xvfb Manager lifecycle actions | PASS software path and desktop shell; KVM host-gated |
-| macOS target | ARM64/x64 companion builds, signed helper CI, native restore/start/stop bridge, Cocoa DaoMaiUI adapter source and `desktop/app_macos.tg` Manager shell | Source/contract PASS; actual SDK build, IPSW install/boot and native window remain Apple-host gated |
+| macOS target | ARM64/x64 companion builds, macOS 15 ARM64 signed helper CI, native restore/start/stop bridge, Cocoa DaoMaiUI adapter source and `desktop/app_macos.tg` Manager shell | SDK compile/sign/protocol PASS on GitHub macOS 15 ARM64; IPSW install/boot and native window remain Apple-host gated |
 | Compiler closure ownership | Source-built compiler official ownership fixtures pass 27/27; DaoMaiVM suite passes 65/65 with no new churn leak | PASS for current scope; future upstream callback extensions remain separate |
 | GitHub release automation | `.github/workflows/release.yml` | Tag pushes matching `v*` create a GitHub Release and upload a tagged source ZIP plus SHA-256 sidecar through the repository token; asset digest is verified on the next workflow run |
-| Portable manager binaries | `.github/workflows/portable-binaries.yml`, release `v0.1.107` | Clean Windows/Linux runners built PE/ELF manager ZIPs; release workflow and expanded asset page show both tagged assets. QEMU/WHPX/KVM remain host-provided dependencies |
+| Portable manager binaries | `.github/workflows/portable-binaries.yml`, release `v0.1.113` | Clean Windows/Linux runners built PE/ELF manager ZIPs; release workflow and expanded asset page show both tagged assets. QEMU/WHPX/KVM remain host-provided dependencies |
 
 ## Canonical commands
 
