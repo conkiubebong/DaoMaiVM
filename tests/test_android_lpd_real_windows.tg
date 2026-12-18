@@ -1,0 +1,18 @@
+from tigrfs_windows import exists, read_range
+from tigr_android_lpd import parse_metadata
+
+image = "F:\\Android_Build\\system-images\\android-34\\google_apis\\arm64-v8a\\system.img"
+if not exists(image):
+    print("test_android_lpd_real_windows: skipped (image unavailable)")
+else:
+    # GPT super partition starts at 2 MiB; liblp metadata follows geometry and
+    # its backup copy. The current API 34 image has a 128-byte header and a
+    # 540-byte table block, so the bounded read is 668 bytes only.
+    metadata = read_range(image, 2109440, 668)
+    report = parse_metadata(metadata)
+    names: list[str] = []
+    for partition in report.partitions:
+        names.append(partition.name)
+    if "system" not in names or "vendor" not in names or "product" not in names:
+        raise ValueError("real Android LP metadata is missing expected partitions")
+    print("test_android_lpd_real_windows: ok partitions=" + str(len(names)))
