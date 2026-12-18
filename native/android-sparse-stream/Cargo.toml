@@ -1,0 +1,7 @@
+[package]
+name = "daomaivm-android-sparse-stream"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Bounded-memory Android sparse-image to raw-image converter"
+
