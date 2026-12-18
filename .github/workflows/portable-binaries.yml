@@ -51,7 +51,7 @@ jobs:
           mkdir -p compiler-bin/home
           compiler_url="https://github.com/conkiubebong/Tigr/releases/download/v0.2.31/tigr-v0.2.31-linux-x64.tar.gz"
           curl --fail --location --retry 3 "$compiler_url" -o compiler-bin/tigr-linux-x64.tar.gz
-          tar -xzf compiler-bin/tigr-linux-x64.tar.gz -C compiler-bin/home
+          tar -xzf compiler-bin/tigr-linux-x64.tar.gz --strip-components=1 -C compiler-bin/home
           echo "DAOMAI=$PWD/compiler-bin/home/daomai" >> "$GITHUB_ENV"
           chmod +x compiler-bin/home/daomai
       - name: Install locked Tigr modules
@@ -62,6 +62,7 @@ jobs:
           $names = @('tigr_daomaidbt', 'tigr_elf', 'tigr_process', 'tigr_net', 'tigr_json', 'tigr_base64', 'tigr_sha256', 'tigr_fs', 'tigr_win32', 'tigr_task', 'tigr_system', 'tigr_lock', 'tigr_lz4')
           $lock = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'tigr.modules.lock') -Raw
           foreach ($name in $names) {
+            Write-Host "Installing locked Tigr module: $name"
             $pattern = '(?s)\[\[package\]\]\s*name = "' + [regex]::Escape($name) + '".*?url = "([^"]+)".*?sha256 = "([^"]+)"'
             $match = [regex]::Match($lock, $pattern)
             if (-not $match.Success) { throw "Locked URL is missing for $name" }
