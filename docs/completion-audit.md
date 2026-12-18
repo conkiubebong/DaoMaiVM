@@ -9,7 +9,7 @@ gates.
 | Manager opens first, VM tabs and right-click actions | `desktop/app_windows.tg`, `desktop/app_linux.tg`, UI source gate, DaoMaiUI MCP smoke and Linux Xvfb UI smoke | PASS on Windows and Linux X11/Xvfb |
 | MCP can read/control UI | DaoMai 0.2.32 `mcp --json`; authenticated `ui_snapshot`, bounded `ui.screenshot`, `ui_events`, `ui_pick`, semantic actions and bounded `ui_input`; runtime smoke opens the VM context menu and activates “Use NAT localhost networking” through secondary-click/click replay | PASS on Windows debug build; host-global input injection is intentionally not exposed |
 | Tests use Tigr/`daomai run` | `run_tests.ps1`, all `tests/test_*.tg` | PASS |
-| Memory/churn regression | Pinned source-built compiler `E:\github\Tigr\work\daomai-source-current.exe`: `single_live=15`, `churn_live=0`, `wide_shape_live=0`, `mmio_fixed_live=5`; official ownership gate `27/27` | PASS for DaoMaiVM scope; installed DaoMai 0.2.29 remains rejected because it reproduces retained churn allocations |
+| Memory/churn regression | Pinned source-built compiler `E:\github\Tigr\work\daomai-feature-compiler.exe`: `single_live=15`, `churn_live=0`, `wide_shape_live=0`, `mmio_fixed_live=5`; official ownership gate `27/27` | PASS for DaoMaiVM scope; installed DaoMai 0.2.29 remains rejected because it reproduces retained churn allocations |
 | ISO/IMG profiles and network/storage actions | full verification: workspace, storage, NAT/LAN/ports, clone/resize; QEMU kernel/initrd boot marker smoke | PASS on Windows/WSL; ISO console-level guest marker remains image/firmware dependent |
 | Shared system image with cloned VM data | `tests/test_shared_system_clone.tg` via `daomai run` | PASS: two registered Android profiles share `system.img` while using distinct data paths, QMP paths and host ports; concurrent lifecycle is reaped to an empty registry |
 | Android `system.img` import | Real Samsung image classification plus AP/boot extraction smoke; live ADB worker; architecture-aware generic AVD lifecycle smoke; shared vendor/data/metadata fields; ARM64 `virtio-mmio` bus/order and `androidboot.boot_devices` launch contract; manual ARM64 first-stage/framework serial probe | PASS for import and x86_64 API 35 framework boot: cold generic smoke reached `sys.boot_completed=1`, ABI `x86_64`, release `15`; MCP lifecycle reached `booted_and_reaped`. First boot is allowed up to 420 seconds for APEX/package dexopt, with a configurable 30–900 second bound. `vendor.img`, data and optional `metadata.img` remain separate. ARM64 reaches logical partitions, APEX and `zygote-start`, but the supplied image reboots because `update_verifier` cannot obtain `android.hardware.boot.IBootControl/default`, so full ARM64 `sys.boot_completed=1` remains BLOCKED by image/backend contracts. |
@@ -21,7 +21,7 @@ gates.
 | macOS target | ARM64/x64 companion builds, signed helper CI, native restore/start/stop bridge, Cocoa DaoMaiUI adapter source and `desktop/app_macos.tg` Manager shell | Source/contract PASS; actual SDK build, IPSW install/boot and native window remain Apple-host gated |
 | Compiler closure ownership | Source-built compiler official ownership fixtures pass 27/27; DaoMaiVM suite passes 63/63 with no new churn leak | PASS for current scope; future upstream callback extensions remain separate |
 | GitHub release automation | `.github/workflows/release.yml` | Tag pushes matching `v*` create a GitHub Release and upload a tagged source ZIP plus SHA-256 sidecar through the repository token; asset digest is verified on the next workflow run |
-| Portable manager binaries | `.github/workflows/portable-binaries.yml`, release `v0.1.96`, run `50273369050` | Clean Windows/Linux runners built PE/ELF manager ZIPs; publish completed and independent download verification matched both entries in `SHA256SUMS` (`windows=aed5ec7f…`, `linux=50492f7a…`). QEMU/WHPX/KVM remain host-provided dependencies |
+| Portable manager binaries | `.github/workflows/portable-binaries.yml`, release `v0.1.97` | Clean Windows/Linux runners built PE/ELF manager ZIPs; independent public download verification matched both entries in `SHA256SUMS` (`windows=4dc3c835…`, `linux=140b0727…`). QEMU/WHPX/KVM remain host-provided dependencies |
 
 ## Canonical commands
 
@@ -51,6 +51,7 @@ Latest host probe on the current Windows/WSL machine:
 linux_kvm_probe: SKIP /dev/kvm unavailable
 macos_helper_check: PASS (locked Rust parser/probe build)
 memory_audit: PASS (pinned compiler; single_live=15, churn_live=0, wide_shape_live=0, mmio_fixed_live=5)
+compiler_memory_gate: PASS (official ownership suite; 27/27 programs)
 test_suite: PASS (63/63 Tigr tests)
 ui_profiles_smoke: PASS (production_without_inspector, debug_with_inspector)
 daomaiui_mcp_smoke: PASS (health, snapshot, screenshot, tools/list, pick, actions, events)
