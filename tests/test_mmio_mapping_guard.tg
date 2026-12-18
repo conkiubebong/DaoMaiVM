@@ -1,0 +1,22 @@
+from core.machine import Machine
+from core.devices import Uart
+
+uart = Uart(u32(0x2000))
+m = Machine(4096, u32(0))
+m.map_mmio(u32(0x2000), u32(0x10), uart.read, uart.write)
+assert len(m.mmio_ranges) == 1
+
+try:
+    m.map_mmio(u32(0x2008), u32(0x10), uart.read, uart.write)
+    raise ValueError("overlapping MMIO mapping was accepted")
+except ValueError as error:
+    assert str(error) == "MMIO range overlaps an existing mapping"
+
+try:
+    m.map_mmio(u32(0x4000), u32(0), uart.read, uart.write)
+    raise ValueError("zero-sized MMIO mapping was accepted")
+except ValueError as error:
+    assert str(error) == "MMIO size must be positive"
+
+assert len(m.mmio_ranges) == 1
+print("test_mmio_mapping_guard: ok")

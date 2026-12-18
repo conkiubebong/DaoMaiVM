@@ -92,13 +92,15 @@ write(addr: u32, width: int, value: u32) -> None
 ```
 
 (`width` is the access size in bytes: 1, 2 or 4.) Map it with `machine.map_mmio(base, size,
-device.read, device.write)`. See [tigr_daomaidbt's MMIO docs](https://github.com/conkiubebong/tigr_daomaidbt/blob/main/daomaidbt/docs/mmio.md)
-for the caveats (no split/misaligned access handling, no unmap, regions not checked for overlap).
+device.read, device.write)`. `Machine` rejects zero-length, overflowing, duplicate, and overlapping
+ranges before registering callbacks. See [tigr_daomaidbt's MMIO docs](https://github.com/conkiubebong/tigr_daomaidbt/blob/main/daomaidbt/docs/mmio.md)
+for the remaining backend caveats (no split/misaligned access handling and no unmap operation).
 
 ## Known gap: closures can leak
 
 A device whose `read`/`write` are bound methods captures the device instance in a closure; Tigr's
-closures are not yet ownership-tracked, so each `map_mmio` call leaks that capture for the life of
-the process (see tigr_daomaidbt's docs for the compiler-side root cause). A VMM that maps its
-devices once at startup and keeps them for the process lifetime — the only pattern used here — is
-unaffected in practice.
+closures are not yet ownership-tracked, so each successful `map_mmio` call retains that capture for
+the life of the process (see tigr_daomaidbt's docs for the compiler-side root cause). `Machine`
+therefore records every successful range and rejects any later overlap before another callback can
+be retained. A VMM should still map each device once and keep it for the process lifetime; this is
+runtime containment, not a replacement for an upstream closure/unmap fix.

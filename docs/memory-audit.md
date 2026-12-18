@@ -230,13 +230,16 @@ historical evidence only; the current source-built DaoMaiVM gate and official
 
 The MMIO interpreter still has a known Tigr limitation: bound-method callbacks
 can retain a closure for the process lifetime. DaoMaiVM maps its fixed device
-set once per process; dynamic device remapping should wait for an ownership-aware
-callback/unmap API. A direct native probe on the current source-built compiler
-gives `tests/test_devices.tg`: `alloc=32 free=27 live=5`. That small residual is
-the test/process baseline plus the one fixed callback registration; it is not
-treated as proof that callback captures are reclaimable. The probe is retained
-as a baseline, while the manager churn gate separately verifies that VM
-profile/session allocations do not grow with tab churn.
+set once per process; `Machine.map_mmio` now records successful ranges and
+rejects zero-size, overflowing, duplicate, and overlapping remaps before a new
+callback can be retained. Dynamic device removal still requires an
+ownership-aware callback/unmap API. A direct native probe on the current
+source-built compiler gives `tests/test_devices.tg`: `alloc=35 free=29 live=6`.
+That small residual is the test/process baseline plus the fixed callback
+registration and range guard; it is not treated as proof that callback captures
+are reclaimable. The probe is retained as a baseline, while the manager churn
+gate separately verifies that VM profile/session allocations do not grow with
+tab churn.
 
 The compiler-side root cause is now confirmed in Tigr's
 `closure-value-ownership-mem01-2026-12-14.md`: the native destroy walk knows how
