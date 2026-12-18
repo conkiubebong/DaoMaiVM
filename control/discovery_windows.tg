@@ -205,6 +205,12 @@ def android_avd_wipe_data() -> bool:
     return value == "1" or value.lower() == "true" or value.lower() == "yes"
 
 
+def android_avd_no_snapshot() -> bool:
+    """Opt into a cold AVD launch; normal MCP starts may restore a snapshot."""
+    value = proc_getenv("DAOMAIVM_ANDROID_AVD_NO_SNAPSHOT")
+    return value == "1" or value.lower() == "true" or value.lower() == "yes"
+
+
 def android_avd_port() -> int:
     value: str = proc_getenv("DAOMAIVM_ANDROID_EMULATOR_PORT")
     if value == "": return 5560

@@ -9,6 +9,9 @@ assert plan.args[3] == "5560"
 assert plan.environment_name == "ANDROID_AVD_HOME"
 assert plan.environment_value == "F:\\Android_Build\\avd"
 assert "-wipe-data" not in plan.args
+assert "-no-snapshot" in plan.args
+snapshot = build_android_avd_plan("emulator.exe", "test", "", 5560, False, False)
+assert "-no-snapshot" not in snapshot.args
 fresh = build_android_avd_plan("emulator.exe", "test", "", 5560, True)
 assert fresh.args[len(fresh.args) - 1] == "-wipe-data"
 assert android_avd_arch_key("arm64-v8") == "AARCH64"
