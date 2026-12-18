@@ -10,10 +10,10 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 $failed = @()
 
-if ($MemoryCompiler -eq "" -and $env:DAOMAIVM_MEMORY_COMPILER -ne "") {
+if ($MemoryCompiler -eq "" -and -not [string]::IsNullOrWhiteSpace($env:DAOMAIVM_MEMORY_COMPILER)) {
     $MemoryCompiler = $env:DAOMAIVM_MEMORY_COMPILER
 }
-if ($CompilerTests -eq "" -and $env:DAOMAIVM_COMPILER_TESTS -ne "") {
+if ($CompilerTests -eq "" -and -not [string]::IsNullOrWhiteSpace($env:DAOMAIVM_COMPILER_TESTS)) {
     $CompilerTests = $env:DAOMAIVM_COMPILER_TESTS
 }
 
@@ -60,6 +60,7 @@ try {
         "run_mcp_windows_smoke.ps1",
         "run_daomaiui_mcp_smoke.ps1",
         "run_daomaiui_workspace_env_smoke.ps1",
+        "run_android_sparse_native_smoke.ps1",
         "run_android_sparse_worker_smoke.ps1",
         "run_android_adb_worker_smoke.ps1",
         "run_android_ap_worker_smoke.ps1",

@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 $archiveCandidates = @()
-if ($env:DAOMAIVM_ANDROID_AP_ARCHIVE -ne "") {
+if (-not [string]::IsNullOrWhiteSpace($env:DAOMAIVM_ANDROID_AP_ARCHIVE)) {
     $archiveCandidates += $env:DAOMAIVM_ANDROID_AP_ARCHIVE
 }
 $archiveCandidates += @(
