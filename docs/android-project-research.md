@@ -31,9 +31,7 @@ typed argv/JSON and consume its readiness evidence. The existing Tigr manager,
 storage profile and DaoMaiUI remain the product boundary; no simee source is
 copied into the core.
 
-The candidate is not yet a shipped DaoMaiVM backend. The checkout requires a
-Rust toolchain that is not installed on the current Windows host, and no
-Windows build or boot smoke has therefore been claimed here. Before promotion,
+The candidate is not yet a shipped DaoMaiVM backend. Before promotion,
 the backend must pass: build on the target Windows toolchain, boot a known-good
 generic ARM64 Android image to `sys.boot_completed=1`, preserve an external
 read-only system image across two independent data profiles, exercise ADB and
@@ -45,12 +43,12 @@ the AVD contract cannot be assumed from Treble alone.
 
 The previously reported missing-toolchain condition was rechecked against the
 machine's existing portable toolchain under `F:\Android_Build`. With Rust
-1.99.1 and the installed `x86_64-pc-windows-msvc` standard library:
+1.99.1 and the installed Windows GNU target:
 
-- `simee-emu-vmm` passes `cargo check --target x86_64-pc-windows-msvc`;
-- the complete `simee-emu` launcher also passes the same MSVC-target check;
-- a native Windows GNU build produces and runs `emu.exe`, including `--version`,
-  `--help` and `-list-avds`;
+- `simee-emu-vmm` and the complete `simee-emu` launcher pass
+  `cargo check --target x86_64-pc-windows-gnu --locked`;
+- a native Windows GNU build produces and runs `emu.exe`, including `-version`,
+  `-accel-check`, `-list-avds`, and AVD `-dry-run`;
 - the MSVC executable link is not available because this host has no
   `link.exe` from Visual C++ Build Tools;
 - the built launcher reports that Windows cannot boot a guest in its current
@@ -73,6 +71,17 @@ interrupt routing, ACPI/PCI/legacy devices, bzImage/initrd placement and the
 serial path. They do not prove an Android framework boot; the missing evidence
 is specifically the application lifecycle wiring plus a graphics-capable guest
 device contract.
+
+### DaoMaiVM adapter boundary (2026-12-18)
+
+DaoMaiVM now contains `control/simee_android.tg`, an opt-in argv-only plan for
+the external `emu` executable. It supports an AVD name, explicit AVD home,
+read-only system/vendor/kernel/ramdisk overrides, a per-VM data image, and a
+bounded console port. It is intentionally not selected automatically: the
+current Windows build's `-accel-check` returns exit 1 and says that boot is
+currently limited to Apple Silicon Hypervisor.framework, arm64 Linux KVM, or
+x86_64 Linux software mode. The adapter records the reusable contract without
+claiming a Windows Android runtime that has not passed boot/ADB/stop tests.
 
 ## What should be ported first
 

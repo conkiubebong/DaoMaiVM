@@ -1,0 +1,45 @@
+"""Opt-in launch plan for the external Rust Android AVD backend.
+
+This is an executable adapter, not a vendored VMM. The backend owns the
+Android device model and exposes the SDK-like ``emu`` command. System images
+remain read-only and each VM receives its own data image.
+"""
+
+from control.ports import validate_port
+from control.profile import VmLaunchPlan
+
+
+def _required(value: str, field: str) -> str:
+    if value == "" or "\0" in value:
+        raise ValueError(field + " must not be empty")
+    return value
+
+
+def _path(value: str, field: str) -> str:
+    _required(value, field)
+    if "," in value:
+        raise ValueError(field + " cannot contain a comma")
+    return value
+
+
+def build_simee_android_plan(executable: str, avd_name: str, avd_home: str,
+                             console_port: int, system_image: str = "",
+                             vendor_image: str = "", kernel: str = "",
+                             ramdisk: str = "", data_image: str = "",
+                             no_window: bool = False) -> VmLaunchPlan:
+    """Build an argv-only plan for one opt-in Rust Android AVD instance."""
+    _required(executable, "simee executable")
+    _required(avd_name, "AVD name")
+    validate_port(console_port)
+    if avd_home != "" and "\0" in avd_home:
+        raise ValueError("AVD home contains a NUL byte")
+    args: list[str] = ["-avd", avd_name, "-port", str(console_port),
+                       "-no-audio", "-no-boot-anim"]
+    if no_window:
+        args.append("-no-window")
+    if system_image != "": args += ["-system", _path(system_image, "system image")]
+    if vendor_image != "": args += ["-vendor", _path(vendor_image, "vendor image")]
+    if kernel != "": args += ["-kernel", _path(kernel, "kernel")]
+    if ramdisk != "": args += ["-ramdisk", _path(ramdisk, "ramdisk")]
+    if data_image != "": args += ["-data", _path(data_image, "data image")]
+    return VmLaunchPlan(executable, args, "ANDROID_AVD_HOME", avd_home)
