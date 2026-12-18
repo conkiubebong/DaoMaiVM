@@ -39,7 +39,7 @@ from tigrfs_windows import FILE_DIR, exists as file_exists, read_dir, remove_fil
 from tigr_net import interfaces
 from proc_windows import proc_getenv
 from control.backend import HostCapabilities
-from control.discovery_windows import find_native_microvm, find_native_microvm_alt, find_compatibility_backend, find_image_tool, find_program, has_whpx
+from control.discovery_windows import find_native_microvm, find_native_microvm_alt, find_compatibility_backend, find_image_tool, find_program, find_android_sparse_converter, has_whpx
 from control.manager import VmManager
 from control.process_windows import WindowsProcessSession
 from control.profile import VmLaunchPlan, VmProfile
@@ -227,9 +227,10 @@ def main() -> None:
     pending_android_metadata_image_path: str = ""
     pending_android_ap_path: str = ""
     use_pending_android_ap: bool = False
-    sparse_worker_path: str = "work\\daomaivm-android-sparse-worker.exe"
-    if not file_exists(sparse_worker_path):
-        sparse_worker_path = find_program("daomaivm-android-sparse-worker")
+    # Large sparse images use the native fixed-buffer helper. The historical
+    # Tigr worker is intentionally not a desktop fallback because a real
+    # 11-GiB conversion retained several GiB of process memory.
+    sparse_worker_path: str = find_android_sparse_converter()
     sparse_conversion_process = WindowsProcessSession("android-sparse-conversion")
     sparse_conversion_active: bool = False
     sparse_conversion_target: str = ""

@@ -79,6 +79,19 @@ daomai build desktop/android_sparse_worker_windows.tg --path . --target=windows 
 powershell -ExecutionPolicy Bypass -File tests\run_android_sparse_worker_smoke.ps1
 ```
 
+Large sparse images use the native Rust helper instead of the compatibility
+worker. Build it for the Windows runtime bundle with WSL/Rust:
+
+```sh
+cargo build --manifest-path native/android-sparse-stream/Cargo.toml \
+  --target x86_64-pc-windows-gnu --release --offline
+```
+
+Copy `target/x86_64-pc-windows-gnu/release/daomaivm-android-sparse-stream.exe`
+to `work/runtime/` (or set `DAOMAIVM_ANDROID_SPARSE_CONVERTER`). If the helper
+is absent, the Manager refuses sparse conversion rather than invoking the
+unbounded-memory compatibility worker.
+
 Build the Android AP firmware worker as well. It extracts only the boot,
 vendor-ramdisk and DTB artifacts needed by a selected `system.img`; the UI
 uses it in the background so large firmware archives do not block rendering:

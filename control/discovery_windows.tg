@@ -152,6 +152,23 @@ def find_rust_android_backend() -> str:
     return local if exists(local) else ""
 
 
+def find_android_sparse_converter() -> str:
+    """Find the bounded native converter used for large sparse images.
+
+    The old Tigr worker remains a test/compatibility tool, but the desktop
+    manager must not route multi-gigabyte images through its retained-list
+    path. Packaged builds put this Rust helper beside the other runtime tools;
+    an explicit override is also supported for portable development bundles.
+    """
+    override = proc_getenv("DAOMAIVM_ANDROID_SPARSE_CONVERTER")
+    if override != "" and exists(override):
+        return override
+    local = "work\\runtime\\daomaivm-android-sparse-stream.exe"
+    if exists(local):
+        return local
+    return find_program("daomaivm-android-sparse-stream")
+
+
 def find_android_adb() -> str:
     override: str = proc_getenv("DAOMAIVM_ADB")
     if override != "" and exists(override):
