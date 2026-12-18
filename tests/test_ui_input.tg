@@ -1,0 +1,26 @@
+from daomaiui.core.types import UiInput, DUI_BTN_SECONDARY, DUI_EV_POINTER_DOWN, DUI_EV_POINTER_UP
+from control.ui_input import apply_ui_input
+
+
+inp = UiInput()
+assert apply_ui_input(inp, "ui_input:secondary:120:80")
+assert inp.pointer_x == 120
+assert inp.pointer_y == 80
+assert inp.buttons == 0
+assert len(inp.events) == 12
+assert inp.events[4] == DUI_EV_POINTER_DOWN
+assert inp.events[5] == DUI_BTN_SECONDARY
+assert inp.events[8] == DUI_EV_POINTER_UP
+
+inp = UiInput()
+assert apply_ui_input(inp, "ui_input:drag:0:0:32:16:4")
+assert inp.pointer_x == 32
+assert inp.pointer_y == 16
+assert inp.buttons == 0
+
+inp = UiInput()
+assert apply_ui_input(inp, "ui_input:key:escape:0")
+assert len(inp.events) == 8
+assert not apply_ui_input(inp, "ui_input:key:not-a-key:0")
+assert not apply_ui_input(inp, "ui_input:unknown:1:2")
+print("test_ui_input: ok")

@@ -8,7 +8,7 @@ detail, console/log panels and context menu from typed control-plane state.
 | View/component | Mapping | Status | Runtime evidence | Remaining gap |
 |---|---|---|---|---|
 | Manager dashboard | rows, splitter, grid, cards, search, tabs | TESTED | authenticated `/snapshot`, bounded `/screenshot`, MCP `ui.screenshot`, `ui_pick`/`ui_events`, launcher smoke, workspace-env smoke | pixel comparison against a second reference application is still outside this project scope |
-| VM tabs and context menu | DaoMaiUI tabs/menu primitives + per-VM `begin_context_menu` + typed semantic actions | TESTED | source gate covers right-click/context actions; MCP select/start/stop/pause/resume/reset/network/clone/forward replay and bounded `ui_pick`; native row binding corrected so the menu follows the VM selectable | visual screenshot comparison; DaoMaiUI inspector should expose secondary-click replay/coordinates explicitly |
+| VM tabs and context menu | DaoMaiUI tabs/menu primitives + per-VM `begin_context_menu` + typed semantic actions | TESTED | authenticated MCP `ui_input` now replays bounded secondary-click and click events; smoke opens the VM context menu and activates “Use NAT localhost networking”; tabs, lifecycle, clone and forward actions remain semantic | visual screenshot comparison; arbitrary host-level input injection remains intentionally unsupported |
 | Android import | file dialogs + bounded sparse/AP workers | TESTED | real Samsung image/AP preflight, AP worker smoke, nearby-AP semantic action | real guest boot still needs matching device kernel/vendor compatibility |
 | Console/log panels | active-panel state + bounded log ring + typed SSH/ADB request preparation | TESTED | `test_console_request.tg`, authenticated `ssh_console_vm` UI action, MCP guest-console execution boundary | interactive terminal input and successful guest-level SSH/ADB still require a running guest/client; screenshot and focus/keyboard replay |
 | Android guest readiness | MCP `vm_guest_readiness` phase report | TESTED | stopped Android reports `claim=none`; a running external Android profile reports `claim=control_only`, `framework=not_verified`, `adb=not_verified`, `boot_generation=0`; the MCP smoke checks the response | serial first-stage markers, ADB transport and `sys.boot_completed=1` evidence are not yet wired for external ARM64 images |
@@ -16,10 +16,13 @@ detail, console/log panels and context menu from typed control-plane state.
 
 DaoMaiUI's current local inspector exposes health, snapshot, bounded PPM
 screenshot, coordinate pick, current-frame bounded events and authenticated
-semantic actions. The local project smoke verifies the same bounded screenshot
-through both HTTP and the native MCP adapter. Pixel comparison against a second
-reference application remains an explicit gap rather than being implied by the
-smoke test.
+semantic actions. DaoMaiVM's companion additionally converts typed MCP
+`ui_input` requests into one-frame, coordinate-capped `UiInput` replay for
+debug smoke/control; it does not inject host-global mouse or keyboard events.
+The local project smoke verifies secondary-click context-menu opening and a
+menu-item click through the authenticated MCP path. Pixel comparison against a
+second reference application remains an explicit gap rather than being implied
+by the smoke test.
 
 ## Skill baseline verification (2026-12-18)
 

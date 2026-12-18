@@ -18,6 +18,7 @@ from control.manager import VmManager
 from control.discovery_linux import find_compatibility_backend_linux, linux_interface_names
 from control.mcp_linux_runtime import LinuxMcpRuntime
 from control.profile import PortForward, VmProfile
+from control.ui_input import apply_ui_input
 
 
 #if feature("ui-debug")
@@ -106,6 +107,7 @@ def main() -> None:
         clock_ms += 16
         inp.time_ms = clock_ms
         ui_action = ui_debug.take_action()
+        apply_ui_input(inp, ui_action)
         if ui_action == "manager":
             selected = -1
         elif ui_action == "new_vm":
