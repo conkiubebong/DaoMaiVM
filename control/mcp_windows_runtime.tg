@@ -1,7 +1,7 @@
 """Windows lifecycle runtime owned by the MCP companion process."""
 
 from control.discovery_windows import find_compatibility_backend, find_image_tool, find_native_microvm, find_native_microvm_alt
-from control.discovery_windows import find_android_emulator, find_android_adb, android_avd_name_for_arch, android_avd_home, android_avd_registered_for_arch, android_avd_arch_supported_by_host, android_avd_wipe_data
+from control.discovery_windows import find_android_emulator, find_android_adb, android_avd_name_for_arch, android_avd_home, android_avd_registered_for_arch, android_avd_arch_supported_by_host, android_avd_wipe_data, android_avd_no_snapshot
 from control.discovery_windows import android_avd_port_for_arch
 from control.android_avd_windows import build_android_avd_plan
 from control.manager import VmManager
@@ -102,7 +102,8 @@ class WindowsMcpRuntime:
             if avd_port == 0:
                 return "error: Android emulator port is invalid"
             plan = build_android_avd_plan(executable, android_avd_name_for_arch(record.profile.arch),
-                                          android_avd_home(), avd_port, android_avd_wipe_data())
+                                          android_avd_home(), avd_port, android_avd_wipe_data(),
+                                          android_avd_no_snapshot())
         elif backend == "native-microvm":
             executable = find_native_microvm()
         elif backend == "native-microvm-alt":
