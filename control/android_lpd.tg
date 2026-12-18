@@ -1,0 +1,23 @@
+"""Android super-image logical-partition inspection before guest launch."""
+
+from tigr_android_lpd import parse_metadata
+
+
+def logical_partition_names(metadata: list[int]) -> list[str]:
+    """Return launchable logical partition names from one bounded LP copy."""
+    report = parse_metadata(metadata)
+    names: list[str] = []
+    for partition in report.partitions:
+        names.append(partition.name)
+    return names
+
+
+def has_logical_partition(metadata: list[int], name: str) -> bool:
+    """Check one logical partition without reading the complete super image."""
+    if name == "":
+        raise ValueError("logical partition name must not be empty")
+    names = logical_partition_names(metadata)
+    for item in names:
+        if item == name:
+            return True
+    return False

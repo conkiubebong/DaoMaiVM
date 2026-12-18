@@ -75,6 +75,12 @@ the Windows importer detects and persists it independently. It is writable and
 is never treated as a shared read-only system or vendor image; cloned profiles
 retain the reference while their private data disk remains separate.
 
+DaoMaiVM now installs `tigr_android_lpd` and uses its bounded metadata reader
+for the preflight path. A dynamic-partition `system.img` is kept external and
+read-only; the reader inspects only the liblp metadata range and reports the
+logical partitions before launch. The guest still performs the authoritative
+device-mapper mapping, so the host never copies the multi-gigabyte super image.
+
 For Samsung firmware delivered as an AP `.tar`, DaoMaiVM also has a bounded
 member extractor for exactly `boot.img.lz4` and `vendor_boot.img.lz4`. It scans
 512-byte tar headers and copies only those members in 64 KiB ranges; it never
