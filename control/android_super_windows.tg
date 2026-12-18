@@ -1,0 +1,127 @@
+"""Bounded GPT and Android super-image preflight for Windows profiles."""
+
+from tigrfs_windows import exists, file_size, read_range
+from tigr_android_lpd import parse_metadata
+
+
+MAX_GPT_ENTRIES: int = 4096
+MAX_GPT_ENTRY_SIZE: int = 1024
+MAX_METADATA_SIZE: int = 4194304
+SECTOR: int = 512
+LP_GEOMETRY_MAGIC: int = 0x616C4467
+
+
+class AndroidSuperReport:
+    path: str
+    super_offset: int
+    super_size: int
+    partitions: list[str]
+
+    def __init__(self, path: str, super_offset: int, super_size: int,
+                 partitions: list[str]) -> None:
+        self.path = path
+        self.super_offset = super_offset
+        self.super_size = super_size
+        self.partitions = partitions
+
+
+def _u32(data: list[int], pos: int) -> int:
+    return data[pos] | (data[pos + 1] << 8) | (data[pos + 2] << 16) | (data[pos + 3] << 24)
+
+
+def _u64(data: list[int], pos: int) -> int:
+    value: int = 0
+    shift: int = 0
+    while shift < 64:
+        value = value | (data[pos + shift // 8] << shift)
+        shift += 8
+    return value
+
+
+def _utf16_name(data: list[int], pos: int) -> str:
+    result: str = ""
+    index: int = 0
+    while index < 72:
+        low: int = data[pos + index]
+        high: int = data[pos + index + 1]
+        if low == 0 and high == 0:
+            break
+        if high != 0 or low < 32 or low > 126:
+            raise ValueError("GPT partition name is not ASCII")
+        result = result + chr(low)
+        index += 2
+    return result
+
+
+def _partition_names(path: str, size: int) -> tuple[int, int]:
+    mbr = read_range(path, 0, SECTOR)
+    if len(mbr) != SECTOR or mbr[510] != 0x55 or mbr[511] != 0xAA:
+        raise ValueError("Android image has no protective MBR")
+    header = read_range(path, SECTOR, 92)
+    if len(header) < 92 or header[0:8] != [69, 70, 73, 32, 80, 65, 82, 84]:
+        raise ValueError("GPT header is invalid")
+    header_size: int = _u32(header, 12)
+    entries_lba: int = _u64(header, 72)
+    entry_count: int = _u32(header, 80)
+    entry_size: int = _u32(header, 84)
+    if header_size < 92 or header_size > SECTOR:
+        raise ValueError("GPT header size is invalid")
+    if entry_count <= 0 or entry_count > MAX_GPT_ENTRIES:
+        raise ValueError("GPT entry count is invalid")
+    if entry_size < 128 or entry_size > MAX_GPT_ENTRY_SIZE:
+        raise ValueError("GPT entry size is invalid")
+    total: int = entry_count * entry_size
+    entries_offset: int = entries_lba * SECTOR
+    if entries_offset < 0 or entries_offset + total > size:
+        raise ValueError("GPT entries are truncated")
+    entries = read_range(path, entries_offset, total)
+    if len(entries) != total:
+        raise ValueError("GPT entries could not be read")
+    index: int = 0
+    while index < entry_count:
+        pos: int = index * entry_size
+        has_type: bool = False
+        type_index: int = 0
+        while type_index < 16:
+            if entries[pos + type_index] != 0:
+                has_type = True
+            type_index += 1
+        if has_type:
+            first: int = _u64(entries, pos + 32)
+            last: int = _u64(entries, pos + 40)
+            name: str = _utf16_name(entries, pos + 56)
+            if name == "super":
+                if last < first:
+                    raise ValueError("super partition range is invalid")
+                return (first * SECTOR, (last - first + 1) * SECTOR)
+        index += 1
+    raise ValueError("GPT has no super partition")
+
+
+def inspect_android_super(path: str) -> AndroidSuperReport:
+    """Find super and parse its bounded liblp metadata without copying it."""
+    if path == "" or not exists(path):
+        raise ValueError("Android super image does not exist")
+    size: int = file_size(path)
+    if size < 2 * SECTOR:
+        raise ValueError("Android image is truncated")
+    super_offset: int = 0
+    super_size: int = 0
+    super_offset, super_size = _partition_names(path, size)
+    geometry = read_range(path, super_offset + 4096, 64)
+    if len(geometry) < 52 or _u32(geometry, 0) != LP_GEOMETRY_MAGIC:
+        raise ValueError("super image has no liblp geometry")
+    metadata_size: int = _u32(geometry, 40)
+    slots: int = _u32(geometry, 44)
+    if metadata_size <= 0 or metadata_size > MAX_METADATA_SIZE or slots <= 0:
+        raise ValueError("liblp geometry is invalid")
+    # Primary geometry, backup geometry, then the first metadata copy.
+    metadata_offset: int = super_offset + 12288
+    if metadata_offset + metadata_size > super_offset + super_size:
+        raise ValueError("liblp metadata is outside super")
+    metadata = read_range(path, metadata_offset, metadata_size)
+    report = parse_metadata(metadata)
+    names: list[str] = []
+    for partition in report.partitions:
+        names.append(partition.name)
+    return AndroidSuperReport(path, super_offset, super_size, names)

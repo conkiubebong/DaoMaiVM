@@ -5,6 +5,7 @@ from .profile import PortForward, VmLaunchPlan, VmProfile, build_vm_launch_plan,
 from .native_microvm_alt import build_native_microvm_alt_plan
 from .backend import BackendResolution, HostCapabilities, resolve_backend
 from .android_lpd import has_logical_partition, logical_partition_names
+from .android_super_windows import AndroidSuperReport, inspect_android_super
 from .session import VmEvent, VmSession
 from .qmp import QmpCodec, QmpMessage, build_qmp_command, parse_qmp_message
 from .manager import VmManager, VmRecord

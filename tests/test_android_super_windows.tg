@@ -1,0 +1,11 @@
+from control.android_super_windows import inspect_android_super
+from tigrfs_windows import exists
+
+image = "F:\\Android_Build\\system-images\\android-34\\google_apis\\arm64-v8a\\system.img"
+if not exists(image):
+    print("test_android_super_windows: skipped (image unavailable)")
+else:
+    report = inspect_android_super(image)
+    if report.super_offset != 2097152 or "system" not in report.partitions or "vendor" not in report.partitions:
+        raise ValueError("Android super preflight returned the wrong layout")
+    print("test_android_super_windows: ok partitions=" + str(len(report.partitions)))
