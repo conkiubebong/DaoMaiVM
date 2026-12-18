@@ -12,8 +12,20 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build source snapshot and checksum
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          archive="DaoMaiVM-${TAG}-source.zip"
+          git archive --format=zip --prefix="DaoMaiVM-${TAG}/" --output="$archive" "$GITHUB_SHA"
+          sha256sum "$archive" > "$archive.sha256"
       - name: Create release for the pushed tag
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "DaoMaiVM $TAG"
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "DaoMaiVM $TAG"
+          gh release upload "$TAG" "DaoMaiVM-${TAG}-source.zip" "DaoMaiVM-${TAG}-source.zip.sha256" --repo "$GITHUB_REPOSITORY" --clobber
