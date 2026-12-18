@@ -6,7 +6,8 @@ param(
     [switch]$UiDebug,
     [switch]$BuildOnly,
     [switch]$CheckOnly,
-    [switch]$Doctor
+    [switch]$Doctor,
+    [switch]$BuildAndroidHelper
 )
 
 $ErrorActionPreference = "Stop"
@@ -35,6 +36,20 @@ try {
     $dataAbsolute = [IO.Path]::GetFullPath($DataDir)
     $dataRootConfig = Join-Path (Split-Path -Parent $workspaceAbsolute) "data-root.txt"
 
+    $androidHelper = $env:DAOMAIVM_ANDROID_SPARSE_CONVERTER
+    if ([string]::IsNullOrWhiteSpace($androidHelper)) {
+        $androidHelper = Join-Path $root "work\runtime\daomaivm-android-sparse-stream.exe"
+    }
+    if ($BuildAndroidHelper) {
+        & (Join-Path $root "tools\build_android_sparse_stream.ps1") -Output "work\runtime\daomaivm-android-sparse-stream.exe"
+        if ($LASTEXITCODE -ne 0) { throw "Android sparse helper build failed with exit code $LASTEXITCODE" }
+    }
+    $androidHelperState = if (Test-Path -LiteralPath $androidHelper -PathType Leaf) {
+        "ready=" + [IO.Path]::GetFullPath($androidHelper)
+    } else {
+        "missing (run -BuildAndroidHelper to enable Android super.img import)"
+    }
+
     if ($Doctor) {
         $compilerCommand = Get-Command $Daomai -ErrorAction SilentlyContinue
         if ($null -eq $compilerCommand -and -not (Test-Path -LiteralPath $Daomai -PathType Leaf)) {
@@ -46,7 +61,8 @@ try {
             throw "tigr.toml is missing"
         }
         Write-Output ("daomaivm_doctor: PASS compiler=" + $Daomai +
-            " workspace=" + $workspaceAbsolute + " data=" + $dataAbsolute)
+            " workspace=" + $workspaceAbsolute + " data=" + $dataAbsolute +
+            " android_helper=" + $androidHelperState)
         exit 0
     }
 
