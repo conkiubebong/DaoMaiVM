@@ -132,6 +132,8 @@ def _exec_tool(line: str, broker: VmBroker, runtime: WindowsMcpRuntime) -> str:
                     return _result(ident, _content("ADB is available only for Android VMs", True))
                 if record.session.state != "running":
                     return _result(ident, _content("Android VM must be running for ADB", True))
+                if record.readiness.adb != "ready":
+                    return _result(ident, _content("Android guest ADB is not ready", True))
             worker: str = "work\\daomaivm-android-adb-worker.exe"
             if not exists(worker):
                 worker = find_program("daomaivm-android-adb-worker")
@@ -141,12 +143,12 @@ def _exec_tool(line: str, broker: VmBroker, runtime: WindowsMcpRuntime) -> str:
             worker_command.add_args([arguments.text("serial", ""), command])
             worker_command.limit_output(65536)
             worker_command.timeout(10000)
-            adb_result = proc_run(worker_command)
-            adb_text: str = adb_result.out_text()
-            if adb_result.err_text() != "": adb_text += "\n" + adb_result.err_text()
-            if not adb_result.started: adb_text = adb_result.error
-            if adb_result.timed_out: adb_text = "ADB shell timed out"
-            return _result(ident, _content(adb_text, not adb_result.success()))
+            worker_result = proc_run(worker_command)
+            adb_text: str = worker_result.out_text()
+            if worker_result.err_text() != "": adb_text += "\n" + worker_result.err_text()
+            if not worker_result.started: adb_text = worker_result.error
+            if worker_result.timed_out: adb_text = "ADB shell timed out"
+            return _result(ident, _content(adb_text, not worker_result.success()))
         if name == "vm_ssh_exec":
             plan = broker.ssh_plan(vm_id, arguments.text("user", ""), command)
         else:

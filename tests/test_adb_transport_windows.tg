@@ -1,16 +1,88 @@
-from android_adb_transport_windows import run_adb_shell
+from control.adb_transport_windows import ADB_MAX_FRAME_BUFFER, ADB_MAX_OUTPUT
+from control.adb_transport_windows import ADB_MAX_SHELL_FRAME, AdbTransportResult
+from control.adb_transport_windows import _consume_shell_frames, run_adb_shell
+from control.adb_transport_windows import validate_adb_shell_request
+from control.backend import HostCapabilities
+from control.manager import VmManager
+from control.profile import VmProfile
+
+
+def _android_manager() -> VmManager:
+    host = HostCapabilities("windows", "x86_64", False, False, True,
+                            False, False, False, False)
+    profile = VmProfile("adb-vm", "ADB VM", "aarch64", "virt", 512, 1,
+                        "", "", "raw", "", "nat", "", "", [],
+                        "android")
+    manager = VmManager()
+    manager.register(profile, host, "android", "raw", False)
+    manager.start_requested("adb-vm")
+    manager.process_started("adb-vm")
+    return manager
+
+
+def _frame(tag: int, payload: list[int]) -> bytearray:
+    result: bytearray = bytearray(5)
+    result[0] = u8(tag)
+    result.write_u32_le(1, len(payload))
+    for value in payload:
+        result.append(u8(value))
+    return result
 
 
 def main() -> None:
-    bad_serial = run_adb_shell("", "getprop")
-    assert not bad_serial.started
-    assert bad_serial.error == "ADB serial is invalid"
-    bad_command = run_adb_shell("emulator-5554", "")
-    assert not bad_command.started
-    assert bad_command.error == "ADB command is invalid"
-    bad_nul = run_adb_shell("emulator-5554", "get\0prop")
-    assert not bad_nul.started
-    assert bad_nul.error == "ADB command is invalid"
+    manager = _android_manager()
+    record = manager.get("adb-vm")
+
+    # A running process is not enough: ADB readiness evidence is required.
+    blocked = run_adb_shell(record, "emulator-5554", "getprop")
+    assert not blocked.started
+    assert blocked.error == "Android guest ADB is not ready"
+    assert validate_adb_shell_request(record, "emulator-5554", "getprop",
+                                      10000, ADB_MAX_OUTPUT, 5037) == blocked.error
+
+    manager.record_android_evidence("adb-vm", "zygote-start", "1")
+    record = manager.get("adb-vm")
+    assert validate_adb_shell_request(record, "emulator-5554", "getprop",
+                                      10000, ADB_MAX_OUTPUT, 5037) == ""
+    assert validate_adb_shell_request(record, "", "getprop", 10000,
+                                      ADB_MAX_OUTPUT, 5037) == "ADB serial is invalid"
+    assert validate_adb_shell_request(record, "emulator-5554", "",
+                                      10000, ADB_MAX_OUTPUT, 5037) == "ADB command is invalid"
+    assert validate_adb_shell_request(record, "emulator-5554", "getprop",
+                                      99, ADB_MAX_OUTPUT, 5037) == "ADB timeout is invalid"
+    assert validate_adb_shell_request(record, "emulator-5554", "getprop",
+                                      10000, ADB_MAX_OUTPUT + 1, 5037) == "ADB output limit is invalid"
+    assert validate_adb_shell_request(record, "emulator-5554", "getprop",
+                                      10000, ADB_MAX_OUTPUT, 0) == "ADB port is invalid"
+
+    # The parser accepts multiple frames, but never an oversized frame or
+    # output beyond the caller's bound.
+    result = AdbTransportResult()
+    stream: bytearray = _frame(1, [104, 105])
+    exit_frame: bytearray = _frame(3, [0])
+    for value in exit_frame:
+        stream.append(u8(value))
+    total: list[int] = [0]
+    exited: list[bool] = [False]
+    assert _consume_shell_frames(stream, result, total, exited, 1024)
+    assert exited[0]
+    assert result.exit_code == 0
+    assert result.out_text() == "hi"
+    assert len(stream) == 0
+
+    oversized: bytearray = bytearray(5)
+    oversized[0] = u8(1)
+    oversized.write_u32_le(1, 65536)
+    oversized_result = AdbTransportResult()
+    assert not _consume_shell_frames(oversized, oversized_result, [0],
+                                     [False], 1024)
+    assert oversized_result.error == "ADB shell frame exceeds limit"
+
+    output_result = AdbTransportResult()
+    assert not _consume_shell_frames(_frame(1, [1]), output_result,
+                                     [ADB_MAX_OUTPUT], [False], ADB_MAX_OUTPUT)
+    assert output_result.error == "ADB output exceeds limit"
+    assert ADB_MAX_FRAME_BUFFER > ADB_MAX_SHELL_FRAME
     print("test_adb_transport_windows: ok")
 
 
