@@ -1,0 +1,21 @@
+from control.backend import HostCapabilities
+from control.manager import VmManager
+from control.mcp_windows_runtime import WindowsMcpRuntime
+from control.profile import VmProfile
+from proc_windows import proc_getenv
+
+
+# This fixture proves the opt-in path cannot silently fall back to another
+# backend when the separately installed executable is absent.
+if proc_getenv("DAOMAIVM_RUST_ANDROID_BACKEND") == "":
+    manager = VmManager()
+    profile = VmProfile("rust-android-guard", "Rust Android guard", "x86_64",
+                        "android-rust", 1024, 2, "", "", "raw", "", "nat",
+                        "", "", [], "android")
+    manager.register(profile, HostCapabilities("windows", "x86_64", False,
+                     False, True, False, False, False, False), "android", "iso", False)
+    runtime = WindowsMcpRuntime(manager, "rust-android-guard")
+    result = runtime.start()
+    assert result.find("opt-in Rust Android backend was not found") >= 0
+    assert manager.get("rust-android-guard").session.state == "stopped"
+print("test_rust_android_runtime_guard: ok")

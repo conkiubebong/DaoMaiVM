@@ -1,9 +1,10 @@
 """Windows lifecycle runtime owned by the MCP companion process."""
 
 from control.discovery_windows import find_compatibility_backend, find_image_tool, find_native_microvm, find_native_microvm_alt
-from control.discovery_windows import find_android_emulator, find_android_adb, android_avd_name_for_arch, android_avd_home, android_avd_registered_for_arch, android_avd_arch_supported_by_host, android_avd_wipe_data, android_avd_no_snapshot, android_avd_boot_timeout_seconds
+from control.discovery_windows import find_android_emulator, find_rust_android_backend, find_android_adb, android_avd_name_for_arch, android_avd_home, android_avd_registered_for_arch, android_avd_arch_supported_by_host, android_avd_wipe_data, android_avd_no_snapshot, android_avd_boot_timeout_seconds
 from control.discovery_windows import android_avd_port_for_arch
 from control.android_avd_windows import build_android_avd_plan
+from control.simee_android import build_simee_android_plan
 from control.manager import VmManager
 from control.process_windows import WindowsProcessSession
 from control.qmp_transport import qmp_action
@@ -87,6 +88,8 @@ class WindowsMcpRuntime:
             return "error: " + str(error)
         backend: str = record.resolution.backend
         is_android_avd: bool = record.profile.guest == "android" and record.profile.machine == "android-avd"
+        is_android_rust: bool = record.profile.guest == "android" and record.profile.machine == "android-rust"
+        is_android_guest: bool = is_android_avd or is_android_rust
         if is_android_avd:
             executable = find_android_emulator()
             if executable == "":
@@ -104,6 +107,21 @@ class WindowsMcpRuntime:
             plan = build_android_avd_plan(executable, android_avd_name_for_arch(record.profile.arch),
                                           android_avd_home(), avd_port, android_avd_wipe_data(),
                                           android_avd_no_snapshot())
+        elif is_android_rust:
+            executable = find_rust_android_backend()
+            if executable == "":
+                return "error: opt-in Rust Android backend was not found"
+            adb_executable = find_android_adb()
+            if adb_executable == "":
+                return "error: adb executable was not found"
+            avd_port = android_avd_port_for_arch(record.profile.arch)
+            if avd_port == 0:
+                return "error: Android Rust backend port is invalid"
+            plan = build_simee_android_plan(
+                executable, android_avd_name_for_arch(record.profile.arch),
+                android_avd_home(), avd_port, record.profile.system_image_path,
+                record.profile.vendor_image_path, record.profile.firmware_path,
+                record.profile.initrd_path, record.profile.data_path, True)
         elif backend == "native-microvm":
             executable = find_native_microvm()
         elif backend == "native-microvm-alt":
@@ -114,7 +132,7 @@ class WindowsMcpRuntime:
             return "error: no compatible backend executable was found"
         process = self._process_for(requested_vm_id)
         self.manager.start_requested(requested_vm_id)
-        if not is_android_avd:
+        if not is_android_guest:
             plan = build_resolved_launch_plan(record.profile, backend, executable,
                                               record.resolution.acceleration,
                                               record.profile.qmp_path)
@@ -123,8 +141,8 @@ class WindowsMcpRuntime:
             self.manager.process_failed(requested_vm_id, event.error)
             return "error: " + event.error
         self.manager.process_started(requested_vm_id)
-        ready: bool = record.profile.qmp_path == "" and not is_android_avd
-        if is_android_avd:
+        ready: bool = record.profile.qmp_path == "" and not is_android_guest
+        if is_android_guest:
             serial = "emulator-" + str(avd_port)
             attempt = 0
             while attempt < android_avd_boot_timeout_seconds() / 2:

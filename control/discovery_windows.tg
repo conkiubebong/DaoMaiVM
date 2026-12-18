@@ -137,6 +137,21 @@ def find_android_emulator() -> str:
     return look.path if look.status == LOOK_OK else ""
 
 
+def find_rust_android_backend() -> str:
+    """Find the opt-in external Rust Android backend.
+
+    It is never inferred from a generic ``emu`` on PATH: the product must not
+    silently replace the normal Android emulator or select an unverified
+    backend. Packaged builds place the executable in ``work\\runtime`` or set
+    the explicit environment override.
+    """
+    override: str = proc_getenv("DAOMAIVM_RUST_ANDROID_BACKEND")
+    if override != "" and exists(override):
+        return override
+    local = "work\\runtime\\simee-emu.exe"
+    return local if exists(local) else ""
+
+
 def find_android_adb() -> str:
     override: str = proc_getenv("DAOMAIVM_ADB")
     if override != "" and exists(override):
