@@ -65,6 +65,15 @@ backend that already boots there), followed by a real generic-AVD boot and
 ADB/LAN/stop/reap smoke. Until then the existing DaoMaiVM Windows backend and
 its capability resolver remain authoritative.
 
+The Windows-native lower layers were tested separately after the build:
+`simee-emu-whpx` passed 17 executable unit tests (one diagnostic report test is
+intentionally ignored), and the x86 machine-model filter passed 99/99 tests.
+Those tests cover WHPX register/exit/injection behavior, guest RAM mapping,
+interrupt routing, ACPI/PCI/legacy devices, bzImage/initrd placement and the
+serial path. They do not prove an Android framework boot; the missing evidence
+is specifically the application lifecycle wiring plus a graphics-capable guest
+device contract.
+
 ## What should be ported first
 
 ### 2026-12-16 source audit
