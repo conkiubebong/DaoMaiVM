@@ -57,6 +57,17 @@ kernel drivers and device-specific AVB metadata. DaoMaiVM can import and share
 the file safely, but booting it requires a matching virtual hardware contract;
 Treble alone is not sufficient.
 
+The verified SM-G990E AP archive supplied for local testing follows this
+layout: it contains `boot.img.lz4`, `vendor_boot.img.lz4`, and a compressed
+`super.img.lz4` of approximately 3.72 GB; it does not contain a standalone
+`system.img`. The AP importer extracts only the two bounded boot artifacts.
+It deliberately does not silently expand `super.img.lz4` into another
+multi-gigabyte copy. The resulting profile must therefore reference an
+externally prepared raw/sparse `super` or `system` image, or use a future
+streaming storage-import operation with an explicit destination and progress
+report. A boot artifact extraction success is not evidence that the Samsung
+framework image is directly runnable.
+
 ## Current implementation contract
 
 ### Debug system overlay contract
