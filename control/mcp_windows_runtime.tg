@@ -141,6 +141,7 @@ class WindowsMcpRuntime:
                 self.manager.process_failed(requested_vm_id,
                                             "Android emulator did not reach sys.boot_completed")
                 return "error: Android emulator did not reach sys.boot_completed"
+            self.manager.record_android_evidence(requested_vm_id, "", "1")
         if backend == "native-microvm":
             # Windows native control uses a named pipe, so the Unix-socket
             # existence/QMP probe below cannot be used. Require the process to
@@ -176,6 +177,8 @@ class WindowsMcpRuntime:
             if record.session.state != "stopped":
                 self.manager.process_stopped(requested_vm_id)
             return "error: control socket did not become ready"
+        if record.profile.guest == "android":
+            self.manager.record_android_evidence(requested_vm_id, "", "")
         return "started"
 
     def stop(self) -> str:

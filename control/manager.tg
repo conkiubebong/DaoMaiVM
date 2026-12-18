@@ -3,6 +3,7 @@
 from control.backend import BackendResolution, HostCapabilities, resolve_backend
 from control.profile import VmProfile, validate_profile
 from control.session import VM_ERROR, VM_PAUSED, VM_RUNNING, VM_STARTING, VM_STOPPING, VM_STOPPED, VmEvent, VmSession
+from control.android_readiness import AndroidReadiness, parse_android_guest_evidence
 
 
 MAX_VM_RECORDS: int = 256
@@ -13,12 +14,16 @@ class VmRecord:
     session: VmSession
     resolution: BackendResolution
     last_event: str
+    readiness: AndroidReadiness
 
     def __init__(self, profile: VmProfile, resolution: BackendResolution) -> None:
         self.profile = profile
         self.session = VmSession(profile.id)
         self.resolution = resolution
         self.last_event = "created"
+        self.readiness = AndroidReadiness("stopped", "not_verified", "not_observed",
+                                          "not_observed", "not_observed", "none",
+                                          ["lifecycle:created"], 0)
 
 
 def _is_busy_state(state: str) -> bool:
@@ -104,13 +109,35 @@ class VmManager:
         record = self.get(vm_id)
         event = record.session.start()
         record.last_event = event.kind
+        if record.profile.guest == "android":
+            generation = record.readiness.boot_generation + 1
+            record.readiness = AndroidReadiness("starting", "not_verified",
+                                                "not_observed", "not_observed",
+                                                "not_observed", "none",
+                                                ["lifecycle:starting"], generation)
         return event
 
     def process_started(self, vm_id: str) -> VmEvent:
         record = self.get(vm_id)
         event = record.session.mark_running()
         record.last_event = event.kind
+        if record.profile.guest == "android":
+            record.readiness = AndroidReadiness("running", "not_verified",
+                                                "not_observed", "not_observed",
+                                                "not_observed", "none",
+                                                ["lifecycle:running"],
+                                                record.readiness.boot_generation)
         return event
+
+    def record_android_evidence(self, vm_id: str, serial_text: str,
+                                adb_boot_completed: str) -> None:
+        record = self.get(vm_id)
+        if record.profile.guest != "android":
+            raise ValueError("guest readiness evidence requires an Android VM")
+        if record.session.state != VM_RUNNING:
+            raise ValueError("guest readiness evidence requires a running VM")
+        record.readiness = parse_android_guest_evidence(
+            serial_text, adb_boot_completed, record.readiness.boot_generation)
 
     def process_paused(self, vm_id: str) -> VmEvent:
         record = self.get(vm_id)
@@ -130,10 +157,22 @@ class VmManager:
         record.last_event = event.kind
         event = record.session.mark_stopped()
         record.last_event = event.kind
+        if record.profile.guest == "android":
+            record.readiness = AndroidReadiness("stopped", "not_verified",
+                                                "not_observed", "not_observed",
+                                                "not_observed", "none",
+                                                ["lifecycle:stopped"],
+                                                record.readiness.boot_generation)
         return event
 
     def process_failed(self, vm_id: str, detail: str) -> VmEvent:
         record = self.get(vm_id)
         event = record.session.fail(detail)
         record.last_event = event.kind
+        if record.profile.guest == "android":
+            record.readiness = AndroidReadiness("error", "not_verified",
+                                                "not_observed", "failed",
+                                                "not_observed", "none",
+                                                ["lifecycle:error", detail],
+                                                record.readiness.boot_generation)
         return event

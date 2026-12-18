@@ -39,7 +39,16 @@ assert readiness.find('boot_generation') >= 0 and readiness.find('evidence') >= 
 manager.start_requested("android-vm")
 manager.process_started("android-vm")
 running_readiness = handle_mcp_line('{"jsonrpc":"2.0","id":44,"method":"tools/call","params":{"name":"vm_guest_readiness","arguments":{"vm_id":"android-vm"}}}', broker)
-assert running_readiness.find('control_only') >= 0 and running_readiness.find('framework') >= 0 and running_readiness.find('not_verified') >= 0
+assert running_readiness.find('claim') >= 0 and running_readiness.find('control_only') < 0 and running_readiness.find('not_verified') >= 0
+manager.record_android_evidence("android-vm", "", "")
+control_readiness = handle_mcp_line('{"jsonrpc":"2.0","id":45,"method":"tools/call","params":{"name":"vm_guest_readiness","arguments":{"vm_id":"android-vm"}}}', broker)
+assert control_readiness.find('control_only') >= 0 and control_readiness.find('boot_generation') >= 0
+manager.record_android_evidence("android-vm", "zygote-start\n", "1")
+framework_readiness = handle_mcp_line('{"jsonrpc":"2.0","id":46,"method":"tools/call","params":{"name":"vm_guest_readiness","arguments":{"vm_id":"android-vm"}}}', broker)
+assert framework_readiness.find('framework_ready') >= 0 and framework_readiness.find('adb:sys.boot_completed=1') >= 0
+manager.process_stopped("android-vm")
+stopped_again = handle_mcp_line('{"jsonrpc":"2.0","id":47,"method":"tools/call","params":{"name":"vm_guest_readiness","arguments":{"vm_id":"android-vm"}}}', broker)
+assert stopped_again.find('claim') >= 0 and stopped_again.find('framework_ready') < 0
 storage = handle_mcp_line('{"jsonrpc":"2.0","id":41,"method":"tools/call","params":{"name":"vm_storage_plan","arguments":{"vm_id":"mcp-vm","data_size_mb":4096}}}', broker)
 assert storage.find('shared-system.img') >= 0 and storage.find('4096') >= 0 and storage.find('raw') >= 0
 bad = handle_mcp_line('{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"vm_qmp","arguments":{"vm_id":"mcp-vm","command":"human-monitor-command"}}}', broker)
