@@ -20,6 +20,13 @@ assert failed.claim == "first_stage_only"
 assert failed.framework == "failed"
 assert "serial:boot-control-failure" in failed.evidence
 
+stale_adb = parse_android_guest_evidence(
+    "init first stage started\nError getting bootctrl\n", "1", 3)
+assert stale_adb.claim == "first_stage_only"
+assert stale_adb.framework == "failed"
+assert stale_adb.adb == "not_observed"
+assert stale_adb.boot_generation == 3
+
 ready = parse_android_guest_evidence("zygote-start\n", "1", 3)
 assert ready.claim == "framework_ready"
 assert ready.framework == "ready"

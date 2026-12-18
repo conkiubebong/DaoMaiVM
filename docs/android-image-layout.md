@@ -174,9 +174,11 @@ contract for the next probe integration. It accepts bounded serial text,
 `sys.boot_completed` output and a boot generation, and can only produce
 `control_only`, `first_stage_only` or `framework_ready` from explicit evidence.
 The BootControl failure path is classified as `first_stage_only` plus
-`framework=failed`; it never upgrades a QMP/control-only process to a guest
-framework claim. `tests/test_android_readiness.tg` covers stopped/no-evidence,
-first-stage, BootControl failure, ADB framework-ready and generation guards.
+`framework=failed`; it never upgrades a QMP/control-only process or a stale
+ADB `sys.boot_completed=1` value to a guest framework claim in that boot
+generation. `tests/test_android_readiness.tg` covers stopped/no-evidence,
+first-stage, BootControl failure, stale-ADB rejection, ADB framework-ready and
+generation guards.
 
 The exact ARM64 BootControl port decision and pinned Apache-2.0 upstream
 revisions are recorded in [android-arm64-bootcontrol-port.md](android-arm64-bootcontrol-port.md).
