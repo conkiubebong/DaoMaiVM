@@ -9,7 +9,7 @@ gates.
 | Manager opens first, VM tabs and right-click actions | `desktop/app_windows.tg`, `desktop/app_linux.tg`, UI source gate, DaoMaiUI MCP smoke and Linux Xvfb UI smoke | PASS on Windows and Linux X11/Xvfb |
 | MCP can read/control UI | DaoMai 0.2.32 `mcp --json`; authenticated `ui_snapshot`, bounded `ui.screenshot`, `ui_events`, `ui_pick`, semantic actions; runtime smoke | PASS on Windows debug build |
 | Tests use Tigr/`daomai run` | `run_tests.ps1`, all `tests/test_*.tg` | PASS |
-| Memory/churn regression | Pinned source-built compiler `E:\github\Tigr\work\daomai-source-current.exe`: `single_live=12`, `churn_live=0`, `wide_shape_live=0`, `mmio_fixed_live=5`; official ownership gate `27/27` | PASS for DaoMaiVM scope; installed DaoMai 0.2.29 remains rejected because it reproduces retained churn allocations |
+| Memory/churn regression | Pinned source-built compiler `E:\github\Tigr\work\daomai-source-current.exe`: `single_live=15`, `churn_live=0`, `wide_shape_live=0`, `mmio_fixed_live=5`; official ownership gate `27/27` | PASS for DaoMaiVM scope; installed DaoMai 0.2.29 remains rejected because it reproduces retained churn allocations |
 | ISO/IMG profiles and network/storage actions | full verification: workspace, storage, NAT/LAN/ports, clone/resize; QEMU kernel/initrd boot marker smoke | PASS on Windows/WSL; ISO console-level guest marker remains image/firmware dependent |
 | Android `system.img` import | Real Samsung image classification plus AP/boot extraction smoke; live ADB worker; architecture-aware generic AVD lifecycle smoke; shared vendor/data/metadata fields; ARM64 `virtio-mmio` bus/order and `androidboot.boot_devices` launch contract; manual ARM64 first-stage/framework serial probe | PASS import and first-stage Android userspace preparation; x86_64 AVD boots through MCP (`sys.boot_completed=1`, Android 15), persistent data is default and clean wipe is explicit; `vendor.img`, data and optional `metadata.img` remain separate; ARM64 reaches logical partitions, APEX and `zygote-start`, but the supplied image reboots because `update_verifier` cannot obtain `android.hardware.boot.IBootControl/default`, so full `sys.boot_completed=1` remains BLOCKED by the image/backend HAL contract |
 | macOS 27 IPSW import | Apple Silicon restore image is stored externally and `.ipsw` profile detection/guard is tested | PASS import/guard; boot still requires the native Apple Silicon guest backend |
@@ -18,7 +18,7 @@ gates.
 | Fast launch preflight | `run_daomaivm.ps1 -Doctor` checks compiler, manifest, overlay and paths | PASS |
 | Linux lifecycle | WSL process/QMP/MCP smoke and Linux Xvfb Manager lifecycle actions | PASS software path and desktop shell; KVM host-gated |
 | macOS target | ARM64/x64 companion builds, signed helper CI, native restore/start/stop bridge, Cocoa DaoMaiUI adapter source and `desktop/app_macos.tg` Manager shell | Source/contract PASS; actual SDK build, IPSW install/boot and native window remain Apple-host gated |
-| Compiler closure ownership | DaoMai 0.2.32 official ownership fixtures pass 54/54; no new leak in the DaoMaiVM audit | PASS for current scope; future upstream callback extensions remain separate |
+| Compiler closure ownership | Source-built compiler official ownership fixtures pass 27/27; DaoMaiVM suite passes 56/56 with no new churn leak | PASS for current scope; future upstream callback extensions remain separate |
 
 ## Canonical commands
 
@@ -47,8 +47,8 @@ Latest host probe on the current Windows/WSL machine:
 ```text
 linux_kvm_probe: SKIP /dev/kvm unavailable
 macos_helper_check: PASS (locked Rust parser/probe build)
-memory_audit: PASS (pinned compiler; single_live=12, churn_live=0, wide_shape_live=0, mmio_fixed_live=5)
-test_suite: PASS (53/53 Tigr tests)
+memory_audit: PASS (pinned compiler; single_live=15, churn_live=0, wide_shape_live=0, mmio_fixed_live=5)
+test_suite: PASS (56/56 Tigr tests)
 ui_profiles_smoke: PASS (production_without_inspector, debug_with_inspector)
 daomaiui_mcp_smoke: PASS (health, snapshot, screenshot, tools/list, pick, actions, events)
 ```
