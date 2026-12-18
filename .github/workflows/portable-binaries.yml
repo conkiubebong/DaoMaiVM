@@ -1,0 +1,104 @@
+name: Build portable DaoMaiVM binaries
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to attach binaries to
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  TIGR_RELEASE: v0.2.31
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows-x64
+          - os: ubuntu-latest
+            name: linux-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download Windows Tigr compiler
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force -Path compiler-bin | Out-Null
+          gh release download $env:TIGR_RELEASE --repo conkiubebong/Tigr --pattern '*-windows-x64-embeddable.zip' --dir compiler-bin
+          Expand-Archive (Get-ChildItem compiler-bin/*.zip).FullName compiler-bin/home
+          "DAOMAI=$((Resolve-Path compiler-bin/home/daomai.exe).Path)" >> $env:GITHUB_ENV
+      - name: Download Linux Tigr compiler
+        if: runner.os == 'Linux'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p compiler-bin/home
+          gh release download "$TIGR_RELEASE" --repo conkiubebong/Tigr --pattern '*-linux-x64.tar.gz' --dir compiler-bin
+          tar -xzf compiler-bin/*-linux-x64.tar.gz -C compiler-bin/home
+          echo "DAOMAI=$PWD/compiler-bin/home/daomai" >> "$GITHUB_ENV"
+          chmod +x compiler-bin/home/daomai
+      - name: Build Windows manager
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          & $env:DAOMAI build --manifest-path tigr.toml --path . --release -o dist/daomaivm-windows-x64.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Windows DaoMaiVM build failed' }
+          $bytes = [IO.File]::ReadAllBytes((Resolve-Path dist/daomaivm-windows-x64.exe))
+          if ($bytes.Length -lt 2 -or $bytes[0] -ne 0x4d -or $bytes[1] -ne 0x5a) { throw 'DaoMaiVM output is not a PE file' }
+          Compress-Archive -Path dist/daomaivm-windows-x64.exe -DestinationPath ("dist/DaoMaiVM-" + $env:TAG + "-windows-x64.zip")
+      - name: Build Linux manager
+        if: runner.os == 'Linux'
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          mkdir -p dist
+          "$DAOMAI" build --manifest-path tigr.toml --path linux --path . --release --target linux-x64 -o dist/daomaivm-linux-x64
+          file dist/daomaivm-linux-x64 | grep -q 'ELF 64-bit'
+          chmod +x dist/daomaivm-linux-x64
+          zip -j "dist/DaoMaiVM-${TAG}-linux-x64.zip" dist/daomaivm-linux-x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: daomaivm-${{ matrix.name }}
+          path: dist/*.zip
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: daomaivm-*
+          merge-multiple: true
+      - name: Attach binaries and checksums to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          for attempt in $(seq 1 24); do
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then break; fi
+            if [ "$attempt" = 24 ]; then echo "Release $TAG was not created" >&2; exit 1; fi
+            sleep 5
+          done
+          (cd dist && sha256sum *.zip > SHA256SUMS)
+          gh release upload "$TAG" dist/*.zip dist/SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY"
