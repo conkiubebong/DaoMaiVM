@@ -1,0 +1,25 @@
+"""Preflight a decompressed Samsung super partition without mounting it."""
+
+from tigrfs_windows import exists, read_range, file_size
+from tigr_android_lpd import parse_metadata
+
+image = "F:\\Android_Build\\images\\sm-g990e-super.raw.img"
+if not exists(image):
+    print("test_samsung_super_raw_windows: skipped (external raw super unavailable)")
+else:
+    geometry = read_range(image, 4096, 64)
+    assert len(geometry) == 64
+    assert geometry[0:4] == [0x67, 0x44, 0x6C, 0x61]
+    metadata_size = geometry[40] | (geometry[41] << 8) | \
+        (geometry[42] << 16) | (geometry[43] << 24)
+    assert metadata_size > 0 and metadata_size <= 4194304
+    metadata = read_range(image, 12288, metadata_size)
+    report = parse_metadata(metadata)
+    names: list[str] = []
+    for partition in report.partitions:
+        names.append(partition.name)
+    assert "system" in names
+    assert "vendor" in names
+    assert "product" in names
+    print("test_samsung_super_raw_windows: ok partitions=" + str(len(names)) +
+          " bytes=" + str(file_size(image)))
