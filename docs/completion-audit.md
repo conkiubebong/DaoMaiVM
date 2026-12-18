@@ -11,7 +11,7 @@ gates.
 | Tests use Tigr/`daomai run` | `run_tests.ps1`, all `tests/test_*.tg` | PASS |
 | Memory/churn regression | Pinned source-built compiler `E:\github\Tigr\work\daomai-source-current.exe`: `single_live=15`, `churn_live=0`, `wide_shape_live=0`, `mmio_fixed_live=5`; official ownership gate `27/27` | PASS for DaoMaiVM scope; installed DaoMai 0.2.29 remains rejected because it reproduces retained churn allocations |
 | ISO/IMG profiles and network/storage actions | full verification: workspace, storage, NAT/LAN/ports, clone/resize; QEMU kernel/initrd boot marker smoke | PASS on Windows/WSL; ISO console-level guest marker remains image/firmware dependent |
-| Android `system.img` import | Real Samsung image classification plus AP/boot extraction smoke; live ADB worker; architecture-aware generic AVD lifecycle smoke; shared vendor/data/metadata fields; ARM64 `virtio-mmio` bus/order and `androidboot.boot_devices` launch contract; manual ARM64 first-stage/framework serial probe | PASS for import and first-stage Android userspace preparation. Current host revalidation of the API 35 x86_64 AVD is BLOCKED: a clean AVD reaches ADB `device` and system-server/APEX scanning, but does not expose `sys.boot_completed=1` before the bounded smoke timeout; logcat repeatedly reports delayed `activity` service startup. `vendor.img`, data and optional `metadata.img` remain separate. ARM64 reaches logical partitions, APEX and `zygote-start`, but the supplied image reboots because `update_verifier` cannot obtain `android.hardware.boot.IBootControl/default`, so full `sys.boot_completed=1` remains BLOCKED by image/backend contracts. |
+| Android `system.img` import | Real Samsung image classification plus AP/boot extraction smoke; live ADB worker; architecture-aware generic AVD lifecycle smoke; shared vendor/data/metadata fields; ARM64 `virtio-mmio` bus/order and `androidboot.boot_devices` launch contract; manual ARM64 first-stage/framework serial probe | PASS for import and x86_64 API 35 framework boot: cold generic smoke reached `sys.boot_completed=1`, ABI `x86_64`, release `15`; MCP lifecycle reached `booted_and_reaped`. First boot is allowed up to 420 seconds for APEX/package dexopt, with a configurable 30–900 second bound. `vendor.img`, data and optional `metadata.img` remain separate. ARM64 reaches logical partitions, APEX and `zygote-start`, but the supplied image reboots because `update_verifier` cannot obtain `android.hardware.boot.IBootControl/default`, so full ARM64 `sys.boot_completed=1` remains BLOCKED by image/backend contracts. |
 | macOS 27 IPSW import | Apple Silicon restore image is stored externally and `.ipsw` profile detection/guard is tested | PASS import/guard; boot still requires the native Apple Silicon guest backend |
 | Windows accelerated lifecycle | WHPX/native process/control smoke | PASS on this host |
 | Cloud Hypervisor specialized backend | Source-built Linux binary plus version/API/kernel probe | PASS source/API; live start requires KVM |
@@ -56,16 +56,16 @@ daomaiui_mcp_smoke: PASS (health, snapshot, screenshot, tools/list, pick, action
 Latest live Android MCP probe:
 
 ```text
-android_avd_mcp_integration: BLOCKED on current host revalidation (`sys.boot_completed` was not reached)
-android_avd_mcp_smoke: FAIL (bounded readiness guard behaved as designed)
-android_mcp_cleanup: PASS (exact smoke processes were reaped; no generic AVD remained)
+android_generic_boot_integration: boot completed (serial=emulator-5590, abi=x86_64, release=15)
+android_avd_mcp_integration: booted_and_reaped
+android_avd_mcp_smoke: PASS
+android_mcp_cleanup: PASS (exact smoke processes were reaped)
 
 The generic boot smoke now retains `work\android-generic-boot.stdout.log` and
 `work\android-generic-boot.stderr.log` on failure. The latest run showed ADB
 transitioning from `offline` to `device`, followed by prolonged PackageManager
-APEX scanning and repeated `activity` service startup messages, without a
-framework-ready property before timeout. This is retained as a host-image
-runtime blocker, not promoted to a DaoMaiVM transport pass.
+APEX/package dexopt work before reaching the framework-ready property. The
+readiness guard remains strict and only accepts `sys.boot_completed=1`.
 ```
 
 The ARM64 serial probe also records the exact remaining runtime gap in

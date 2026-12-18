@@ -1,7 +1,7 @@
 """Windows lifecycle runtime owned by the MCP companion process."""
 
 from control.discovery_windows import find_compatibility_backend, find_image_tool, find_native_microvm, find_native_microvm_alt
-from control.discovery_windows import find_android_emulator, find_android_adb, android_avd_name_for_arch, android_avd_home, android_avd_registered_for_arch, android_avd_arch_supported_by_host, android_avd_wipe_data, android_avd_no_snapshot
+from control.discovery_windows import find_android_emulator, find_android_adb, android_avd_name_for_arch, android_avd_home, android_avd_registered_for_arch, android_avd_arch_supported_by_host, android_avd_wipe_data, android_avd_no_snapshot, android_avd_boot_timeout_seconds
 from control.discovery_windows import android_avd_port_for_arch
 from control.android_avd_windows import build_android_avd_plan
 from control.manager import VmManager
@@ -127,7 +127,7 @@ class WindowsMcpRuntime:
         if is_android_avd:
             serial = "emulator-" + str(avd_port)
             attempt = 0
-            while attempt < 120:
+            while attempt < android_avd_boot_timeout_seconds() / 2:
                 adb_plan = build_adb_plan(serial, ["getprop", "sys.boot_completed"])
                 adb_plan.executable = adb_executable
                 adb = run_guest_console(adb_plan, 1500, 4096)

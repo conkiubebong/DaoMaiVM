@@ -13,6 +13,15 @@ $adb = $env:DAOMAIVM_ADB
 if ([string]::IsNullOrWhiteSpace($adb)) { $adb = "F:\Android_Build\daomai-adb\adb.exe" }
 $port = $env:DAOMAIVM_ANDROID_EMULATOR_PORT
 if ([string]::IsNullOrWhiteSpace($port)) { $port = "5560" }
+$bootTimeoutSeconds = 420
+if (-not [string]::IsNullOrWhiteSpace($env:DAOMAIVM_ANDROID_BOOT_TIMEOUT_SECONDS)) {
+    $parsedTimeout = 0
+    if ([int]::TryParse($env:DAOMAIVM_ANDROID_BOOT_TIMEOUT_SECONDS, [ref]$parsedTimeout)) {
+        $bootTimeoutSeconds = $parsedTimeout
+    }
+}
+if ($bootTimeoutSeconds -lt 30) { $bootTimeoutSeconds = 30 }
+if ($bootTimeoutSeconds -gt 900) { $bootTimeoutSeconds = 900 }
 $serial = "emulator-$port"
 $marker = Join-Path $PWD "work\android-generic-boot.marker"
 $stdout = Join-Path $PWD "work\android-generic-boot.stdout.log"
@@ -44,7 +53,7 @@ try {
         "-gpu", "swiftshader", "-no-snapshot", "-wipe-data"
     )
     $process = Start-Process -FilePath $emu -ArgumentList $args -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -WindowStyle Hidden
-    $deadline = (Get-Date).AddSeconds(240)
+    $deadline = (Get-Date).AddSeconds($bootTimeoutSeconds)
     $ready = $false
     $serialPattern = [regex]::Escape($serial)
     while ((Get-Date) -lt $deadline -and -not $process.HasExited) {
@@ -66,7 +75,7 @@ try {
         if ($detail.Length -gt 500) { $detail = $detail.Substring($detail.Length - 500) }
         throw "Android emulator exited before ADB became ready (code=$($process.ExitCode)): $detail"
     }
-    if (-not $ready) { throw "Android generic AVD did not reach ADB within 240 seconds" }
+    if (-not $ready) { throw "Android generic AVD did not reach ADB within $bootTimeoutSeconds seconds" }
 
     $boot = ""
     while ((Get-Date) -lt $deadline) {
