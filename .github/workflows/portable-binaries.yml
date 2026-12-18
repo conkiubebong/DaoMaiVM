@@ -52,6 +52,13 @@ jobs:
           tar -xzf compiler-bin/*-linux-x64.tar.gz -C compiler-bin/home
           echo "DAOMAI=$PWD/compiler-bin/home/daomai" >> "$GITHUB_ENV"
           chmod +x compiler-bin/home/daomai
+      - name: Install locked Tigr modules
+        shell: pwsh
+        run: |
+          & $env:DAOMAI install -y tigr_daomaidbt tigr_elf tigr_daomaiui tigr_process tigr_net tigr_json tigr_base64 tigr_sha256 tigr_fs tigr_win32 tigr_task tigr_system tigr_lock tigr_lz4
+          if ($LASTEXITCODE -ne 0) { throw 'Tigr module installation failed' }
+          & (Join-Path $env:GITHUB_WORKSPACE 'tools/apply_daomaiui_compiler_compat.ps1')
+          if ($LASTEXITCODE -ne 0) { throw 'DaoMaiUI compiler compatibility patch failed' }
       - name: Build Windows manager
         if: runner.os == 'Windows'
         shell: pwsh
