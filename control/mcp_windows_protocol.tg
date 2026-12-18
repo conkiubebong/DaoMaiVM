@@ -132,6 +132,8 @@ def _exec_tool(line: str, broker: VmBroker, runtime: WindowsMcpRuntime) -> str:
                     return _result(ident, _content("ADB is available only for Android VMs", True))
                 if record.session.state != "running":
                     return _result(ident, _content("Android VM must be running for ADB", True))
+                if record.readiness.adb != "ready":
+                    return _result(ident, _content("Android guest ADB is not ready", True))
             worker: str = "work\\daomaivm-android-adb-worker.exe"
             if not exists(worker):
                 worker = find_program("daomaivm-android-adb-worker")

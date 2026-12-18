@@ -1,0 +1,195 @@
+"""Bounded direct ADB shell-v2 transport for a ready Windows Android VM.
+
+This adapter deliberately has no executable/process input.  It talks only to
+the ADB smart socket on the fixed loopback endpoint supplied by
+``tigr_winsock.adb_transport``.  A caller must provide the registered VM
+record, so transport access cannot bypass the Android lifecycle/readiness
+checks owned by the control plane.
+"""
+
+from adb import SHELL_ID_EXIT, SHELL_ID_STDERR, SHELL_ID_STDOUT
+from adb_transport import adb_read_status, adb_request, adb_send_request
+from ws_sock import ws_close, ws_deadline, ws_recv_some, ws_remaining
+from winsock import adb_connect
+from control.manager import VmRecord
+
+
+ADB_LOOPBACK_HOST: str = "127.0.0.1"
+ADB_MIN_TIMEOUT_MS: int = 100
+ADB_MAX_TIMEOUT_MS: int = 120000
+ADB_MIN_OUTPUT: int = 1024
+ADB_MAX_OUTPUT: int = 65536
+ADB_MAX_SERIAL: int = 256
+# The request prefix is ``shell,v2,raw:`` (14 ASCII bytes), and the ADB
+# smart-socket length field is exactly four hexadecimal digits.
+ADB_MAX_COMMAND: int = 65521
+ADB_MAX_SHELL_FRAME: int = 65535
+ADB_MAX_FRAME_BUFFER: int = 131072
+ADB_READ_CHUNK: int = 4096
+
+
+class AdbTransportResult:
+    started: bool
+    timed_out: bool
+    exit_code: int
+    output: list[u8]
+    error_output: list[u8]
+    error: str
+
+    def __init__(self) -> None:
+        self.started = False
+        self.timed_out = False
+        self.exit_code = -1
+        self.output = []
+        self.error_output = []
+        self.error = ""
+
+    def out_text(self) -> str:
+        data: list[u8] = []
+        for value in self.output:
+            data.append(u8(int(value) & 255))
+        data.append(u8(0))
+        return data.decode_utf8()
+
+    def err_text(self) -> str:
+        data: list[u8] = []
+        for value in self.error_output:
+            data.append(u8(int(value) & 255))
+        data.append(u8(0))
+        return data.decode_utf8()
+
+    def success(self) -> bool:
+        return self.started and not self.timed_out and self.error == "" and self.exit_code == 0
+
+
+def _error(result: AdbTransportResult, message: str) -> AdbTransportResult:
+    result.error = message
+    return result
+
+
+def validate_adb_shell_request(vm: VmRecord, serial: str, command: str,
+                               timeout_ms: int, max_output: int,
+                               port: int) -> str:
+    """Return an error string or an empty string for a safe request.
+
+    The port is only a local ADB-daemon port.  There is intentionally no host
+    argument: ``adb_connect`` below hard-codes the loopback endpoint.
+    """
+    if vm.profile.guest != "android":
+        return "ADB is available only for Android VMs"
+    if vm.session.state != "running":
+        return "Android VM must be running for ADB"
+    if vm.readiness.adb != "ready":
+        return "Android guest ADB is not ready"
+    if serial == "" or "\0" in serial or len(serial) > ADB_MAX_SERIAL:
+        return "ADB serial is invalid"
+    if command == "" or "\0" in command or len(command) > ADB_MAX_COMMAND:
+        return "ADB command is invalid"
+    if timeout_ms < ADB_MIN_TIMEOUT_MS or timeout_ms > ADB_MAX_TIMEOUT_MS:
+        return "ADB timeout is invalid"
+    if max_output < ADB_MIN_OUTPUT or max_output > ADB_MAX_OUTPUT:
+        return "ADB output limit is invalid"
+    if port < 1 or port > 65535:
+        return "ADB port is invalid"
+    return ""
+
+
+def _consume_shell_frames(buffer: bytearray, result: AdbTransportResult,
+                          total: list[int], exited: list[bool],
+                          max_output: int) -> bool:
+    """Consume complete shell-v2 frames without retaining unbounded input."""
+    while len(buffer) >= 5:
+        payload_len: int = buffer.read_u32_le(1)
+        if payload_len > ADB_MAX_SHELL_FRAME:
+            _error(result, "ADB shell frame exceeds limit")
+            return False
+        frame_len: int = 5 + payload_len
+        if len(buffer) < frame_len:
+            return True
+        tag: int = int(buffer[0])
+        if tag == SHELL_ID_STDOUT or tag == SHELL_ID_STDERR:
+            if total[0] + payload_len > max_output:
+                _error(result, "ADB output exceeds limit")
+                return False
+            index: int = 0
+            while index < payload_len:
+                if tag == SHELL_ID_STDOUT:
+                    result.output.append(u8(buffer[5 + index]))
+                else:
+                    result.error_output.append(u8(buffer[5 + index]))
+                index += 1
+            total[0] += payload_len
+        elif tag == SHELL_ID_EXIT:
+            if payload_len != 1:
+                _error(result, "invalid ADB exit frame")
+                return False
+            result.exit_code = int(buffer[5])
+            exited[0] = True
+        else:
+            _error(result, "unsupported ADB shell frame")
+            return False
+        remainder: bytearray = bytearray(len(buffer) - frame_len)
+        index = 0
+        while index < len(remainder):
+            remainder[index] = buffer[frame_len + index]
+            index += 1
+        buffer.resize(0)
+        for value in remainder:
+            buffer.append(u8(value))
+    return True
+
+
+def run_adb_shell(vm: VmRecord, serial: str, command: str,
+                  timeout_ms: int = 10000, max_output: int = ADB_MAX_OUTPUT,
+                  port: int = 5037) -> AdbTransportResult:
+    """Run one bounded guest shell command over a loopback ADB smart socket.
+
+    No host executable, shell, DNS name, or remote endpoint is accepted.  The
+    command is sent to the already-selected Android guest as ADB shell-v2
+    service text; all transport and output limits are enforced before and
+    during I/O.
+    """
+    result = AdbTransportResult()
+    validation: str = validate_adb_shell_request(vm, serial, command,
+                                                 timeout_ms, max_output, port)
+    if validation != "":
+        return _error(result, validation)
+    fd: int = adb_connect(port, timeout_ms)  # fixed 127.0.0.1 in tigr_winsock
+    if fd < 0:
+        return _error(result, "ADB loopback connection failed")
+    try:
+        deadline: int = ws_deadline(timeout_ms)
+        selected = adb_request(fd, "host:transport:" + serial, deadline)
+        if selected.rc < 0 or not selected.okay:
+            return _error(result, "ADB device selection failed")
+        if adb_send_request(fd, "shell,v2,raw:" + command, deadline) < 0:
+            return _error(result, "ADB shell request failed")
+        if adb_read_status(fd, deadline) != 1:
+            return _error(result, "ADB shell service rejected")
+        result.started = True
+        buffer: bytearray = bytearray(0)
+        chunk: bytearray = bytearray(ADB_READ_CHUNK)
+        total: list[int] = [0]
+        exited: list[bool] = [False]
+        while not exited[0]:
+            remaining: int = ws_remaining(deadline)
+            if remaining == 0:
+                result.timed_out = True
+                result.error = "ADB shell timed out"
+                return result
+            count: int = ws_recv_some(fd, chunk, 0, len(chunk), remaining)
+            if count < 0:
+                return _error(result, "ADB shell read failed")
+            if count == 0:
+                return _error(result, "ADB shell peer closed")
+            index: int = 0
+            while index < count:
+                buffer.append(u8(chunk[index]))
+                index += 1
+            if len(buffer) > ADB_MAX_FRAME_BUFFER:
+                return _error(result, "ADB frame buffer exceeds limit")
+            if not _consume_shell_frames(buffer, result, total, exited, max_output):
+                return result
+        return result
+    finally:
+        ws_close(fd)
