@@ -90,6 +90,9 @@ jobs:
           $uiRoot = Join-Path (Join-Path $env:GITHUB_WORKSPACE 'modules') 'tigr_daomaiui'
           New-Item -ItemType Directory -Force -Path $uiRoot | Out-Null
           Expand-Archive -LiteralPath $uiZip -DestinationPath $uiRoot -Force
+      - name: Apply DaoMaiUI compiler compatibility
+        shell: pwsh
+        run: |
           & (Join-Path $env:GITHUB_WORKSPACE 'tools/apply_daomaiui_compiler_compat.ps1')
           if ($LASTEXITCODE -ne 0) { throw 'DaoMaiUI compiler compatibility patch failed' }
       - name: Build Windows manager
