@@ -12,12 +12,18 @@ profile.system_image_path = "images/shared-system.img"
 profile.data_path = "work/mcp-data.img"
 profile.data_size_mb = 2048
 manager.register(profile, host, "linux", "iso", False)
+android_profile = VmProfile("android-vm", "Android VM", "aarch64", "virt", 1024, 2,
+                            "", "", "raw", "", "nat", "", "",
+                            [], "android")
+android_profile.system_image_path = "images/android-system.img"
+manager.register(android_profile, host, "android", "iso", False, True)
 broker = VmBroker(manager)
 
 init = handle_mcp_line('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}', broker)
 assert init.find('"serverInfo":{"name":"daomaivm"') >= 0
 tools = handle_mcp_line('{"jsonrpc":"2.0","id":2,"method":"tools/list"}', broker)
 assert tools.find('"vm_qmp"') >= 0
+assert tools.find('"vm_guest_readiness"') >= 0
 assert tools.find('"vm_pause"') >= 0 and tools.find('"vm_resume"') >= 0 and tools.find('"vm_reset"') >= 0
 assert tools.find('"vm_forward_add"') >= 0 and tools.find('"vm_forward_remove"') >= 0
 assert tools.find('"adb_device_exec"') >= 0
@@ -27,6 +33,13 @@ listed = handle_mcp_line('{"jsonrpc":"2.0","id":3,"method":"tools/call","params"
 assert listed.find('mcp-vm') >= 0
 described = handle_mcp_line('{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"vm_describe","arguments":{"vm_id":"mcp-vm"}}}', broker)
 assert described.find('state') >= 0 and described.find('network_mode') >= 0 and described.find('22122') >= 0 and described.find('guest_port') >= 0
+readiness = handle_mcp_line('{"jsonrpc":"2.0","id":43,"method":"tools/call","params":{"name":"vm_guest_readiness","arguments":{"vm_id":"android-vm"}}}', broker)
+assert readiness.find('claim') >= 0 and readiness.find('control_only') < 0
+assert readiness.find('boot_generation') >= 0 and readiness.find('evidence') >= 0
+manager.start_requested("android-vm")
+manager.process_started("android-vm")
+running_readiness = handle_mcp_line('{"jsonrpc":"2.0","id":44,"method":"tools/call","params":{"name":"vm_guest_readiness","arguments":{"vm_id":"android-vm"}}}', broker)
+assert running_readiness.find('control_only') >= 0 and running_readiness.find('framework') >= 0 and running_readiness.find('not_verified') >= 0
 storage = handle_mcp_line('{"jsonrpc":"2.0","id":41,"method":"tools/call","params":{"name":"vm_storage_plan","arguments":{"vm_id":"mcp-vm","data_size_mb":4096}}}', broker)
 assert storage.find('shared-system.img') >= 0 and storage.find('4096') >= 0 and storage.find('raw') >= 0
 bad = handle_mcp_line('{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"vm_qmp","arguments":{"vm_id":"mcp-vm","command":"human-monitor-command"}}}', broker)

@@ -57,6 +57,8 @@ def _tool_list() -> str:
         '"inputSchema":{"type":"object","properties":{},"additionalProperties":false}},' + \
         '{"name":"vm_describe","description":"Read one VM state and backend description.",' + \
         '"inputSchema":{"type":"object","properties":{"vm_id":{"type":"string"}},"required":["vm_id"],"additionalProperties":false}},' + \
+        '{"name":"vm_guest_readiness","description":"Read honest host-control, boot-bundle, first-stage, framework and ADB readiness for a VM; unknown guest states are never reported as booted.",' + \
+        '"inputSchema":{"type":"object","properties":{"vm_id":{"type":"string"}},"required":["vm_id"],"additionalProperties":false}},' + \
         '{"name":"vm_start","description":"Start the selected stopped VM through its typed launch plan.",' + \
         '"inputSchema":{"type":"object","properties":{"vm_id":{"type":"string"}},"required":["vm_id"],"additionalProperties":false}},' + \
         '{"name":"vm_stop","description":"Stop the selected VM and reap its process.",' + \
@@ -128,6 +130,25 @@ def _describe_text(broker: VmBroker, vm_id: str) -> str:
         ',"dtb_path":' + _json_string(record.profile.dtb_path) + ',"forwards":' + forwards + '}'
 
 
+def _guest_readiness_text(broker: VmBroker, vm_id: str) -> str:
+    """Return a capability-shaped readiness report, never a guessed boot claim."""
+    record = broker.describe(vm_id)
+    state = record.session.state
+    if record.profile.guest != "android":
+        return '{"guest":' + _json_string(record.profile.guest) + \
+            ',"host_process":' + _json_string("running" if state == "running" else state) + \
+            ',"control":"' + ("verified" if state == "running" else "not_verified") + \
+            '","boot_bundle":"not_applicable","first_stage":"not_applicable","framework":"not_applicable","adb":"not_applicable","claim":"non_android_guest","evidence":["VM session state"],"boot_generation":0}'
+    if state != "running":
+        return '{"guest":"android","host_process":' + _json_string(state) + \
+            ',"control":"not_verified","boot_bundle":"' + \
+            ("present" if record.profile.system_image_path != "" else "missing") + \
+            '","first_stage":"not_observed","framework":"not_observed","adb":"not_observed","claim":"none","evidence":["VM session state"],"boot_generation":0}'
+    return '{"guest":"android","host_process":"running","control":"verified","boot_bundle":"' + \
+        ("present" if record.profile.system_image_path != "" else "missing") + \
+        '","first_stage":"not_observed","framework":"not_verified","adb":"not_verified","claim":"control_only","evidence":["host process and control endpoint only"],"boot_generation":0}'
+
+
 def _plan_text(kind: str, executable: str, args: list[str]) -> str:
     return '{"kind":' + _json_string(kind) + ',"executable":' + _json_string(executable) + ',"args":[' + \
         ",".join([_json_string(arg) for arg in args]) + ']}'
@@ -169,6 +190,8 @@ def handle_mcp_line(line: str, broker: VmBroker) -> str:
             return _result(ident, _content(_ids_text(broker)))
         if name == "vm_describe":
             return _result(ident, _content(_describe_text(broker, arguments.text("vm_id", ""))))
+        if name == "vm_guest_readiness":
+            return _result(ident, _content(_guest_readiness_text(broker, arguments.text("vm_id", ""))))
         if name == "vm_pause" or name == "vm_resume" or name == "vm_reset":
             vm_id: str = arguments.text("vm_id", "")
             command: str = "stop" if name == "vm_pause" else ("cont" if name == "vm_resume" else "system_reset")

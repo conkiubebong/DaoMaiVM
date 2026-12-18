@@ -11,6 +11,7 @@ $request = @'
 {"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"vm_list","arguments":{}}}
 {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"vm_describe","arguments":{"vm_id":"vm-1"}}}
+{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"vm_guest_readiness","arguments":{"vm_id":"vm-1"}}}
 {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"vm_start","arguments":{"vm_id":"vm-1"}}}
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"vm_qmp","arguments":{"vm_id":"vm-1","command":"query-status"}}}
 {"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"vm_qmp","arguments":{"vm_id":"vm-1","command":"human-monitor-command"}}}
@@ -27,6 +28,7 @@ if ($joined -notmatch '"id":3.*"text":"stopped"') { throw "MCP stop response mis
 if ($joined -notmatch '"id":0.*protocolVersion') { throw "MCP initialize response missing" }
 if ($joined -notmatch '"id":4.*vm-1') { throw "MCP list response missing" }
 if ($joined -notmatch '"id":5.*state') { throw "MCP describe response missing" }
+if ($joined -notmatch '"id":9.*boot_generation') { throw "MCP guest readiness response missing" }
 if ($joined -notmatch '"id":6.*not allowlisted') { throw "MCP QMP allowlist response missing" }
 if ($joined -notmatch '"id":7.*content') { throw "MCP network interface response missing" }
 if ($joined -notmatch '"id":8.*native API is available only') { throw "MCP native API backend guard missing" }
