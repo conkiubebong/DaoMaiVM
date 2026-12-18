@@ -10,6 +10,8 @@ assert choice.reason.find("Apple Silicon") >= 0
 mac = HostCapabilities("macos", "aarch64", False, False, True, True,
                        False, False, True)
 native_choice = resolve_backend("macos", "aarch64", "ipsw", mac, True)
-assert not native_choice.supported
-assert native_choice.backend == ""
+assert native_choice.supported
+assert native_choice.backend == "host-native"
+assert native_choice.acceleration == "apple-virtualization"
+assert native_choice.reason.find("Apple Silicon") >= 0
 print("test_macos_ipsw_guard: ok")

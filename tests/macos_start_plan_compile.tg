@@ -9,7 +9,7 @@ profile = VmProfile("mac-start", "macOS start", "aarch64", "virt", 256, 1,
                     [PortForward("tcp", "127.0.0.1", 22022, 22)], "linux", "")
 manager = VmManager()
 manager.register(profile, HostCapabilities("macos", "aarch64", False, False,
-                                           False, False, False, False, False),
+                                           True, False, False, False, False),
                  "linux", "iso", False)
 record = manager.records[0]
 record.resolution = BackendResolution("compatibility", "tcg", "test", True)
@@ -17,4 +17,20 @@ plan = _plan(record, "/usr/local/bin/backend")
 assert plan.executable == "/usr/local/bin/backend"
 assert plan.args.index("-qmp") >= 0
 assert plan.args[plan.args.index("-nic") + 1].find("hostfwd=tcp:127.0.0.1:22022-:22") >= 0
+
+restore_profile = VmProfile("mac-restore-start", "macOS restore", "aarch64", "apple-vm", 4096, 4,
+                            "/images/macos27.ipsw", "", "raw", "", "nat", "", "",
+                            [PortForward("tcp", "127.0.0.1", 22222, 22)], "macos", "", "",
+                            "/images/macos27.data", 4096, "raw")
+restore_manager = VmManager()
+restore_manager.register(restore_profile,
+                         HostCapabilities("macos", "aarch64", False, False, False,
+                                          True, False, False, False),
+                         "macos", "ipsw", True)
+restore_record = restore_manager.records[0]
+restore_plan = _plan(restore_record, "/Applications/DaoMaiVM/native-host-helper")
+assert restore_record.resolution.backend == "host-native"
+assert restore_plan.args[0] == "start"
+assert restore_plan.args.index("--restore") >= 0
+assert restore_plan.args.index("--data") >= 0
 print("macos_start_plan_compile: ok")
