@@ -78,13 +78,14 @@ def build_macos_restore_plan(profile: VmProfile, helper: str,
         raise ValueError("macOS restore helper requires an Apple Silicon profile")
     if profile.iso_path == "" or not profile.iso_path.endswith(".ipsw"):
         raise ValueError("macOS restore helper requires an IPSW path")
+    if profile.data_path == "":
+        raise ValueError("macOS restore helper requires a private data path")
     args: list[str] = ["start", "--id", _arg(profile.id, "VM id"),
                        "--guest", "macos", "--restore",
                        _path_arg(profile.iso_path, "restore image"),
                        "--memory-mb", str(profile.memory_mb),
                        "--cpus", str(profile.cpus)]
-    if profile.data_path != "":
-        args += ["--data", _path_arg(profile.data_path, "data image")]
+    args += ["--data", _path_arg(profile.data_path, "data image")]
     if profile.serial_path != "":
         args += ["--serial", _path_arg(profile.serial_path, "serial path")]
     if control_path != "":
