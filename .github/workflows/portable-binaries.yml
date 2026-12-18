@@ -94,7 +94,7 @@ jobs:
         shell: pwsh
         run: |
           & (Join-Path $env:GITHUB_WORKSPACE 'tools/apply_daomaiui_compiler_compat.ps1')
-          if ($LASTEXITCODE -ne 0) { throw 'DaoMaiUI compiler compatibility patch failed' }
+          if (-not $?) { throw 'DaoMaiUI compiler compatibility patch failed' }
       - name: Build Windows manager
         if: runner.os == 'Windows'
         shell: pwsh
