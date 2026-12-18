@@ -1,0 +1,44 @@
+from control.backend import HostCapabilities
+from control.manager import VmManager
+from control.profile import PortForward, VmProfile
+from control.storage import VmStorageSpec, clone_vm_profile, validate_mcp_clone_target, validate_storage
+
+
+def main() -> None:
+    host = HostCapabilities("windows", "x86_64", False, False, True, False, False, False, True)
+    system_path = "work/shared-aosp-system.img"
+    source_data = "work/data-vm-a.img"
+    clone_data = "work/data-vm-b.img"
+    source = VmProfile("vm-a", "Shared system A", "x86_64", "q35", 1024, 2,
+                       "", "", "raw", "", "nat", "work/vm-a.qmp", "",
+                       [PortForward("tcp", "127.0.0.1", 22551, 22)], "android",
+                       "", system_path, source_data, 512, "raw")
+    validate_storage(VmStorageSpec(system_path, source_data, 512))
+    validate_mcp_clone_target(source_data, clone_data)
+    clone = clone_vm_profile(source, "vm-b", "Shared system B", clone_data,
+                             "work/vm-b.qmp", 768, 22552)
+    assert clone.system_image_path == source.system_image_path
+    assert clone.data_path != source.data_path
+    assert clone.qmp_path != source.qmp_path
+    assert clone.data_size_mb == 768
+    assert clone.forwards[0].host_port != source.forwards[0].host_port
+
+    manager = VmManager()
+    manager.register(source, host, "android", "iso", False, True)
+    manager.register_clone_profile("vm-a", clone)
+    assert len(manager.records) == 2
+    manager.start_requested("vm-a")
+    manager.process_started("vm-a")
+    manager.start_requested("vm-b")
+    manager.process_started("vm-b")
+    assert manager.get("vm-a").session.state == "running"
+    assert manager.get("vm-b").session.state == "running"
+    manager.process_stopped("vm-a")
+    manager.process_stopped("vm-b")
+    manager.unregister("vm-a")
+    manager.unregister("vm-b")
+    assert len(manager.records) == 0
+    print("test_shared_system_clone: shared_system_separate_data_ports_and_reaped")
+
+
+main()
