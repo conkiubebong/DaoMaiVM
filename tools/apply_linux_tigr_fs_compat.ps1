@@ -7,7 +7,11 @@ if ($ModuleRoot -eq "") {
 }
 $file = Join-Path $ModuleRoot "tigrfs_linux.tg"
 if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
-    throw "tigr_fs Linux module was not installed: $file"
+    $file = Get-ChildItem -LiteralPath $ModuleRoot -Recurse -File -Filter "tigrfs_linux.tg" |
+        Select-Object -First 1 -ExpandProperty FullName
+}
+if (-not $file) {
+    throw "tigr_fs Linux module was not installed under $ModuleRoot"
 }
 $text = (Get-Content -LiteralPath $file -Raw).Replace("`r`n", "`n")
 if ($text.Contains("def clock_gettime(clock: i32, ts: list[int]) -> i32:")) {
