@@ -1,0 +1,22 @@
+from control.simee_android import build_simee_android_plan
+
+
+plan = build_simee_android_plan(
+    "work\\runtime\\simee-emu.exe", "pixel-arm64", "F:\\Android_Build\\avd",
+    5580, "F:\\images\\system.img", "F:\\images\\vendor.img",
+    "F:\\images\\kernel-ranchu", "F:\\images\\ramdisk.img",
+    "F:\\vm-data\\pixel-arm64.img", True)
+assert plan.environment_name == "ANDROID_AVD_HOME"
+assert plan.environment_value == "F:\\Android_Build\\avd"
+assert plan.args[0:4] == ["-avd", "pixel-arm64", "-port", "5580"]
+assert "-no-window" in plan.args
+assert plan.args[plan.args.index("-system") + 1] == "F:\\images\\system.img"
+assert plan.args[plan.args.index("-data") + 1] == "F:\\vm-data\\pixel-arm64.img"
+
+rejected = False
+try:
+    build_simee_android_plan("emu.exe", "pixel", "", 5582, "bad,path.img")
+except ValueError:
+    rejected = True
+assert rejected
+print("test_simee_android_plan: ok")
