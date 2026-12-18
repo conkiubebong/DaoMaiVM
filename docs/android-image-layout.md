@@ -59,6 +59,31 @@ Treble alone is not sufficient.
 
 ## Current implementation contract
 
+### Debug system overlay contract
+
+The Windows debug worker can create a sparse qcow2 runtime layer whose raw
+backing is the external `system_image_path`. The backing path is never replaced
+or opened as a writable launch disk. The profile stores the generated layer in
+`system_overlay_path`; Android `virt` launch uses that layer without
+`readonly=on`, while the original system path remains the durable source.
+
+This is a storage/debug contract only. The worker does not patch Android init,
+does not add a boot-control HAL, and never reports `sys.boot_completed` or
+full-framework boot. The layer may be released only after the VM is stopped;
+the release operation deletes only the generated overlay. If the image tool is
+unavailable, the worker returns an error and does not silently fall back to a
+full copy.
+
+The ARM64 API 34 probe confirms why this distinction matters. The original
+image reaches first-stage mounts, logical partitions, APEX activation and
+`zygote-start`, then `update_verifier` reboots because
+`android.hardware.boot.IBootControl/default` is unavailable. A temporary
+offline copy with only that init action removed reaches the `zygote` service,
+but the process still restarts and the guest never reports
+`sys.boot_completed`; `qemu-props` also exits because the upstream generic
+board does not provide the emulator's goldfish pipe. The temporary experiment
+is retained only as a diagnostic log, not as a shipped image mutation.
+
 The Windows UI classifies a selected `system.img`, looks beside it for
 `boot.img` or `boot.img.lz4`, and extracts the boot container through bounded
 code when found. A sparse image is converted to
@@ -92,13 +117,14 @@ adapter in `control/android_ap_tar_windows.tg`.
 
 ## ARM software-emulation probe
 
-The external API 34 ARM64 image was also boot-probed with the compatibility
-backend on an x86_64 Windows host. The Android 14 kernel reached `/init`, loaded
-the virtio block modules, created all dynamic partitions and started Android
-userspace services when matching `vendor.img`, a GPT-labelled metadata image
-and a private ext4 data image were attached. The remaining failure is the
-Android guest's `fstab.ranchu` device contract: it expects `/data` on the
-whole `vdc` device and metadata through the
-`a003c00.virtio_mmio/by-name/metadata` path. The generic launch plan currently
-attaches the images but does not yet select that exact bus/order contract, so
-this is not promoted to a complete Android boot or MCP `running` result.
+The external API 34 ARM64 image was boot-probed with the compatibility backend
+on an x86_64 Windows host. The Android 14 kernel reaches `/init`, loads the
+virtio block modules, creates all dynamic partitions and activates APEX when
+matching `vendor.img`, a GPT-labelled metadata image and a private ext4 data
+image are attached. The launch plan now uses the verified device order:
+system `virtio-mmio-bus.27`, vendor `.28`, data `.29`, metadata `.30`, with
+`androidboot.boot_devices=a003600.virtio_mmio`; the guest's
+`fstab.ranchu` `/data` and metadata paths are consequently resolved. This is
+first-stage/userspace preparation evidence, not a complete Android framework
+boot or MCP `running` result until the emulator-specific boot-control,
+property-pipe and zygote contracts are supplied.
