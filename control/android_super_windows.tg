@@ -16,13 +16,15 @@ class AndroidSuperReport:
     super_offset: int
     super_size: int
     partitions: list[str]
+    raw_super: bool
 
     def __init__(self, path: str, super_offset: int, super_size: int,
-                 partitions: list[str]) -> None:
+                 partitions: list[str], raw_super: bool = False) -> None:
         self.path = path
         self.super_offset = super_offset
         self.super_size = super_size
         self.partitions = partitions
+        self.raw_super = raw_super
 
 
 def _u32(data: list[int], pos: int) -> int:
@@ -107,7 +109,18 @@ def inspect_android_super(path: str) -> AndroidSuperReport:
         raise ValueError("Android image is truncated")
     super_offset: int = 0
     super_size: int = 0
-    super_offset, super_size = _partition_names(path, size)
+    raw_super: bool = False
+    try:
+        super_offset, super_size = _partition_names(path, size)
+    except ValueError as gpt_error:
+        # Samsung AP extraction commonly yields the super partition itself,
+        # without the outer GPT. It still has the liblp geometry at 4 KiB.
+        raw_geometry = read_range(path, 4096, 64)
+        if len(raw_geometry) < 52 or _u32(raw_geometry, 0) != LP_GEOMETRY_MAGIC:
+            raise gpt_error
+        super_offset = 0
+        super_size = size
+        raw_super = True
     geometry = read_range(path, super_offset + 4096, 64)
     if len(geometry) < 52 or _u32(geometry, 0) != LP_GEOMETRY_MAGIC:
         raise ValueError("super image has no liblp geometry")
@@ -124,4 +137,4 @@ def inspect_android_super(path: str) -> AndroidSuperReport:
     names: list[str] = []
     for partition in report.partitions:
         names.append(partition.name)
-    return AndroidSuperReport(path, super_offset, super_size, names)
+    return AndroidSuperReport(path, super_offset, super_size, names, raw_super)

@@ -726,7 +726,8 @@ def main() -> None:
                 pending_android_system_path = ""
                 pending_android_system_kind = ""
                 notice = "macOS restore image selected; a native Apple Silicon host backend is required to start it"
-            elif new_iso_path.endswith("\\system.img") or new_iso_path.endswith("/system.img"):
+            elif (new_iso_path.endswith("\\system.img") or new_iso_path.endswith("/system.img") or
+                  (new_iso_path.lower().find("super") >= 0 and new_iso_path.lower().endswith(".img"))):
                 requested_arch = "aarch64"
                 requested_guest = "android"
                 selected_system_path: str = new_iso_path
@@ -779,6 +780,8 @@ def main() -> None:
                 pending_android_system_kind = image_kind
                 if image_kind == "raw-ext4":
                     notice = "Android raw ext4 system partition selected; choose matching boot/vendor images before starting"
+                elif image_kind == "raw-super":
+                    notice = "Android super image selected; extract matching logical vendor/product partitions before starting"
                 elif image_kind == "sparse":
                     notice = "Android sparse system image conversion failed; no VM was created"
                 auto_boot_path = find_android_boot_companion(new_iso_path)

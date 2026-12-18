@@ -19,6 +19,20 @@ raw[3] = 0xED
 write_file(path, raw)
 assert classify_android_system_image(path) == "sparse"
 assert not android_system_boot_ready("sparse", "work\\kernel.bin")
+super_path = "work\\android-super-header-test.img"
+super_header: list[int] = []
+i = 0
+while i < 4160:
+    super_header.append(0)
+    i += 1
+super_header[4096] = 0x67
+super_header[4097] = 0x44
+super_header[4098] = 0x6C
+super_header[4099] = 0x61
+write_file(super_path, super_header)
+assert classify_android_system_image(super_path) == "raw-super"
+assert not android_system_boot_ready("raw-super", "work\\kernel.bin")
+remove_file(super_path)
 assert not android_system_boot_ready("raw-ext4", "")
 assert android_system_boot_ready("raw-ext4", "work\\kernel.bin")
 boot_path = "work\\boot.img"

@@ -4,7 +4,7 @@ from tigrfs_windows import FILE_DIR, exists, file_size, read_dir, read_range
 
 
 def classify_android_system_image(path: str) -> str:
-    """Return sparse, raw-ext4, raw or missing using bounded header reads."""
+    """Return sparse, raw-super, raw-ext4, raw or missing using bounded reads."""
     if path == "" or not exists(path):
         return "missing"
     if file_size(path) < 4:
@@ -12,6 +12,10 @@ def classify_android_system_image(path: str) -> str:
     header = read_range(path, 0, 4)
     if len(header) >= 4 and header[0] == 0x3A and header[1] == 0xFF and header[2] == 0x26 and header[3] == 0xED:
         return "sparse"
+    if file_size(path) >= 4160:
+        geometry = read_range(path, 4096, 4)
+        if len(geometry) == 4 and geometry[0] == 0x67 and geometry[1] == 0x44 and geometry[2] == 0x6C and geometry[3] == 0x61:
+            return "raw-super"
     if file_size(path) >= 1082:
         ext_magic = read_range(path, 1080, 2)
         if len(ext_magic) >= 2 and ext_magic[0] == 0x53 and ext_magic[1] == 0xEF:
@@ -21,7 +25,7 @@ def classify_android_system_image(path: str) -> str:
 
 def android_system_boot_ready(image_kind: str, firmware_path: str) -> bool:
     """Only allow a system partition into launch when its boot path is ready."""
-    if image_kind == "sparse" or image_kind == "missing":
+    if image_kind == "sparse" or image_kind == "raw-super" or image_kind == "missing":
         return False
     return firmware_path != ""
 
