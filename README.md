@@ -85,6 +85,9 @@ powershell -ExecutionPolicy Bypass -File .\run_daomaivm.ps1
 # Check compiler, module overlay and storage paths without building or starting a VM
 powershell -ExecutionPolicy Bypass -File .\run_daomaivm.ps1 -Doctor
 
+# Build the optional native Android sparse/liblp helper (one-time per checkout)
+powershell -ExecutionPolicy Bypass -File .\run_daomaivm.ps1 -BuildAndroidHelper -BuildOnly
+
 # Keep workspace and large VM data outside the repository
 powershell -ExecutionPolicy Bypass -File .\run_daomaivm.ps1 `
   -Workspace D:\DaoMaiVM\workspace.json -DataDir D:\DaoMaiVM\data

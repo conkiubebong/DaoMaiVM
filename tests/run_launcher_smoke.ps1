@@ -23,6 +23,7 @@ try {
 
     $output = & $launcher -Daomai $compiler -Doctor -Workspace $workspace -DataDir $data
     if ($LASTEXITCODE -ne 0 -or ($output -notmatch 'daomaivm_doctor: PASS')) { throw "launcher doctor failed: $output" }
+    if ($output -notmatch 'android_helper=') { throw "launcher doctor did not report Android helper state: $output" }
 
     $output = & $launcher -Daomai $compiler -Rebuild -BuildOnly -Workspace $workspace -DataDir $data
     if ($LASTEXITCODE -ne 0) { throw "launcher build-only failed: $output" }
