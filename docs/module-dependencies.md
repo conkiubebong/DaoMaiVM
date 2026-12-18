@@ -75,7 +75,7 @@ matching `tools/apply_linux_tigr_posix_compat.ps1` and
 expose the same libc symbol with the legacy pointer shape. Each patch is
 shape-checked and idempotent; the standalone Linux gate applies all three
 before building so regression runs cannot diverge from the release workflow.
-Release `v0.1.96` compiled and published the Linux ELF after this compatibility
+Release `v0.1.104` compiled and published the Linux ELF after this compatibility
 gate.
 
 The Android boot-bundle diagnostic is product-owned at
