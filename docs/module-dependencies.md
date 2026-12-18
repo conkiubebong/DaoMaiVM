@@ -55,6 +55,14 @@ reproducible. The dependency gate checks both the installed module patch and
 the product companion; `/pick` remains a framework patch rather than an
 application-only fake.
 
+For the public Tigr `v0.2.31` compiler, the vendored DaoMaiUI Win32 adapter
+uses `GetTickCount64` for its monotonic UI clock. The compiler runtime already
+owns `QueryPerformanceCounter`/`QueryPerformanceFrequency` externs and rejects
+the older duplicate declarations, while the millisecond clock preserves the
+UI timing contract and keeps the production/debug builds compatible. The
+change is isolated to `modules/tigr_daomaiui/daomaiui/platform/win32.tg` and
+is covered by the PE build plus UI/MCP smoke gates.
+
 The Android boot-bundle diagnostic is product-owned at
 `control/android_boot_preflight.tg`. It is intentionally a small typed module,
 not a replacement filesystem or image parser: it reports missing kernel,
