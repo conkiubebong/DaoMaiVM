@@ -5,6 +5,7 @@ if (Test-Path -LiteralPath $workspaceCompiler -PathType Leaf) { $Daomai = $works
 $ui = Join-Path $PWD "work\daomaivm-ui-mcp-smoke.exe"
 $inspector = Join-Path $PWD "work\daomaiui-mcp.exe"
 $nativeMcp = Join-Path $PWD "work\daomaiui-native-mcp-screenshot.exe"
+$mcpImage = Join-Path $PWD "work\ui-mcp-image.smoke.img"
 & $Daomai build --manifest-path tigr.toml --features ui-debug --path . --path modules\tigr_daomaiui --path modules\tigr_json --path modules\tigr_net --path modules\tigr_fs --path modules\tigr_win32 --release -o $ui
 if ($LASTEXITCODE -ne 0) { throw "DaoMaiVM UI build failed: $LASTEXITCODE" }
 & $Daomai build desktop/android_ap_worker_windows.tg --path . --path modules\tigr_fs --path modules\tigr_lz4 --release -o $inspector.Replace("daomaiui-mcp.exe", "daomaivm-android-ap-worker.exe")
@@ -21,6 +22,17 @@ try {
         try { $health = Invoke-WebRequest -UseBasicParsing -Headers @{ Authorization = "Bearer daomaivm-ui" } -Uri "http://127.0.0.1:8765/health" -TimeoutSec 1 } catch { }
     }
     if ($null -eq $health -or $health.StatusCode -ne 200 -or $health.Content -notmatch '"ok":true') { throw "DaoMaiUI inspector health check failed" }
+    Start-Sleep -Milliseconds 300
+    [IO.File]::WriteAllBytes($mcpImage, [byte[]](0..255))
+    $openImageObject = @{ jsonrpc = "2.0"; id = 20; method = "tools/call"; params = @{ name = "ui_action"; arguments = @{ action = "open_image:" + [IO.Path]::GetFullPath($mcpImage) } } }
+    $openImageRequest = $openImageObject | ConvertTo-Json -Compress -Depth 8
+    $openImageReply = @()
+    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+        $openImageReply = @($openImageRequest) | & $inspector 8765 daomaiivm-ui
+        if (($openImageReply -join "`n") -match 'accepted.*true') { break }
+        Start-Sleep -Milliseconds 100
+    }
+    if (($openImageReply -join "`n") -notmatch 'accepted.*true') { throw "DaoMaiUI MCP open_image action was not accepted: $($openImageReply -join '`n')" }
     $snapshot = Invoke-WebRequest -UseBasicParsing -Headers @{ Authorization = "Bearer daomaivm-ui" } -Uri "http://127.0.0.1:8765/snapshot" -TimeoutSec 2
     if ($snapshot.StatusCode -ne 200 -or $snapshot.Content -notmatch 'DaoMaiVM' -or $snapshot.Content -notmatch 'Manager') { throw "DaoMaiUI snapshot did not expose the rendered manager" }
     $screenshot = Invoke-WebRequest -UseBasicParsing -Headers @{ Authorization = "Bearer daomaivm-ui" } -Uri "http://127.0.0.1:8765/screenshot?x=0&y=0&w=64&h=64" -TimeoutSec 2
@@ -33,7 +45,7 @@ try {
     if ($nativeScreenshotText -notmatch '^P3\r?\n32 32\r?\n255') { throw "native DaoMaiUI MCP ui.screenshot did not return the bounded PPM frame" }
     $toolsRequest = '{"jsonrpc":"2.0","id":3,"method":"tools/list"}'
     $toolsReply = @($toolsRequest) | & $inspector 8765 daomaivm-ui
-    if (($toolsReply -join "`n") -notmatch 'ui_events' -or ($toolsReply -join "`n") -notmatch 'ui_input' -or ($toolsReply -join "`n") -notmatch 'pause/resume/reset' -or ($toolsReply -join "`n") -notmatch 'network mode' -or ($toolsReply -join "`n") -notmatch 'clone' -or ($toolsReply -join "`n") -notmatch 'port forwards') { throw "DaoMaiUI MCP tool description did not expose manager actions, input replay or event reader" }
+    if (($toolsReply -join "`n") -notmatch 'ui_events' -or ($toolsReply -join "`n") -notmatch 'ui_input' -or ($toolsReply -join "`n") -notmatch 'pause/resume/reset' -or ($toolsReply -join "`n") -notmatch 'network mode' -or ($toolsReply -join "`n") -notmatch 'clone' -or ($toolsReply -join "`n") -notmatch 'port forwards' -or ($toolsReply -join "`n") -notmatch 'open_image') { throw "DaoMaiUI MCP tool description did not expose manager actions, image import, input replay or event reader" }
     $eventsRequest = '{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"ui_events","arguments":{}}}'
     $eventsReply = @($eventsRequest) | & $inspector 8765 daomaivm-ui
     $eventsRpc = ($eventsReply -join "`n") | ConvertFrom-Json
@@ -92,4 +104,5 @@ try {
     Write-Host "daomaiui_mcp_smoke: PASS"
 } finally {
     if ($null -ne $process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+    if (Test-Path -LiteralPath $mcpImage) { Remove-Item -LiteralPath $mcpImage -Force }
 }

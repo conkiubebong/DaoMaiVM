@@ -310,6 +310,7 @@ def main() -> None:
         requested_forward_remove_id: str = ""
         requested_forward_remove_index: int = -1
         new_iso_path: str = ""
+        requested_open_image_path: str = ""
         new_firmware_path: str = ""
         new_initrd_path: str = ""
         new_vendor_ramdisk_path: str = ""
@@ -335,6 +336,19 @@ def main() -> None:
                 notice = "Preparing nearby Android AP extraction..."
             else:
                 notice = "No nearby Android AP is ready to extract"
+        elif ui_action.find("open_image:") == 0:
+            requested_open_image_path = ui_action[11:len(ui_action)]
+            image_lower = requested_open_image_path.lower()
+            if (requested_open_image_path == "" or len(requested_open_image_path) > 2048 or
+                    requested_open_image_path.find("\n") >= 0 or
+                    not file_exists(requested_open_image_path) or
+                    not (image_lower.endswith(".iso") or image_lower.endswith(".img") or
+                         image_lower.endswith(".qcow2") or image_lower.endswith(".raw") or
+                         image_lower.endswith(".ipsw") or image_lower.endswith(".tar"))):
+                requested_open_image_path = ""
+                notice = "MCP image path is missing, unsupported or does not exist"
+            else:
+                notice = "MCP image import queued"
         elif ui_action.find("select_vm:") == 0:
             requested_id = ui_action[10:len(ui_action)]
             action_index = 0
@@ -762,9 +776,11 @@ def main() -> None:
             new_iso_path = pending_android_ap_path
             auto_ap_selected = True
             use_pending_android_ap = False
-        if ((file_result == DDL_BTN_OK and len(files.results) > 0) or auto_ap_selected):
+        if ((file_result == DDL_BTN_OK and len(files.results) > 0) or
+                auto_ap_selected or requested_open_image_path != ""):
             if not auto_ap_selected:
-                new_iso_path = files.results[0]
+                new_iso_path = (requested_open_image_path if
+                                requested_open_image_path != "" else files.results[0])
             if new_iso_path.endswith(".ipsw"):
                 requested_arch = "aarch64"
                 requested_guest = "macos"

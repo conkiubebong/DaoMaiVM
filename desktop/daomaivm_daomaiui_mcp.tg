@@ -20,7 +20,7 @@ _TOOLS = '{"tools":[{"name":"ui_snapshot","description":"Read the DaoMaiVM manag
     '"inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},' + \
     '{"name":"ui_pick","description":"Pick the top-most UI hit rectangle at device-pixel coordinates.",' + \
     '"inputSchema":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"}},"required":["x","y"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},' + \
-    '{"name":"ui_action","description":"Queue an allowlisted semantic manager action: select/start/stop/pause/resume/reset, SSH/ADB console request, console/logs, close, network mode, data, clone, port forwards, and nearby Android AP extraction.",' + \
+    '{"name":"ui_action","description":"Queue an allowlisted semantic manager action: select/start/stop/pause/resume/reset, SSH/ADB console request, console/logs, close, network mode, data, clone, port forwards, nearby Android AP extraction, or open_image:<absolute-path>.",' + \
     '"inputSchema":{"type":"object","properties":{"action":{"type":"string"}},"required":["action"],"additionalProperties":false},"annotations":{"readOnlyHint":false}},' + \
     '{"name":"ui_input","description":"Replay one bounded native UI input for debug smoke/control: click, secondary, middle, wheel, drag or key. Coordinates are device pixels and are capped.",' + \
     '"inputSchema":{"type":"object","properties":{"kind":{"type":"string","enum":["click","secondary","middle","wheel","drag","key"]},"x":{"type":"integer"},"y":{"type":"integer"},"x2":{"type":"integer"},"y2":{"type":"integer"},"steps":{"type":"integer"},"key":{"type":"string"},"modifiers":{"type":"integer"}},"required":["kind"],"additionalProperties":false},"annotations":{"readOnlyHint":false}}]}'
@@ -52,8 +52,9 @@ def _fetch(port: str, token: str) -> str:
     conn = dial("127.0.0.1:" + port, 2000)
     if conn.err != 0: raise OSError("UI inspector is unavailable")
     conn.set_deadline(5000)
-    conn.write_text("GET /snapshot HTTP/1.1\r\nHost: 127.0.0.1:" + port +
-                    "\r\nAuthorization: Bearer " + token + "\r\n\r\n")
+    head = "GET /snapshot HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\n"
+    if token != "": head += "Authorization: Bearer " + token + "\r\n"
+    conn.write_text(head + "\r\n")
     reply = _read_http(conn, _REPLY_LIMIT)
     split = reply.find("\r\n\r\n", 0)
     if not reply.startswith("HTTP/1.1 200"): raise OSError("UI snapshot was refused")
@@ -64,8 +65,9 @@ def _pick(port: str, token: str, x: int, y: int) -> str:
     conn = dial("127.0.0.1:" + port, 2000)
     if conn.err != 0: raise OSError("UI inspector is unavailable")
     conn.set_deadline(5000)
-    conn.write_text("GET /pick?x=" + str(x) + "&y=" + str(y) + " HTTP/1.1\r\nHost: 127.0.0.1:" + port +
-                    "\r\nAuthorization: Bearer " + token + "\r\n\r\n")
+    head = "GET /pick?x=" + str(x) + "&y=" + str(y) + " HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\n"
+    if token != "": head += "Authorization: Bearer " + token + "\r\n"
+    conn.write_text(head + "\r\n")
     reply = _read_http(conn, 65536)
     split = reply.find("\r\n\r\n", 0)
     if not reply.startswith("HTTP/1.1 200"): raise OSError("UI pick was refused")
@@ -76,8 +78,9 @@ def _events(port: str, token: str) -> str:
     conn = dial("127.0.0.1:" + port, 2000)
     if conn.err != 0: raise OSError("UI inspector is unavailable")
     conn.set_deadline(5000)
-    conn.write_text("GET /events HTTP/1.1\r\nHost: 127.0.0.1:" + port +
-                    "\r\nAuthorization: Bearer " + token + "\r\n\r\n")
+    head = "GET /events HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\n"
+    if token != "": head += "Authorization: Bearer " + token + "\r\n"
+    conn.write_text(head + "\r\n")
     reply = _read_http(conn, 65536)
     split = reply.find("\r\n\r\n", 0)
     if not reply.startswith("HTTP/1.1 200"): raise OSError("UI events were refused")
@@ -89,7 +92,8 @@ def _action(port: str, token: str, action: str) -> str:
     if conn.err != 0: raise OSError("UI inspector is unavailable")
     conn.set_deadline(5000)
     head = "POST /action HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\n"
-    head += "Authorization: Bearer " + token + "\r\nContent-Length: " + str(len(action))
+    if token != "": head += "Authorization: Bearer " + token + "\r\n"
+    head += "Content-Length: " + str(len(action))
     head += "\r\nContent-Type: text/plain\r\n\r\n"
     conn.write_text(head + action)
     data: list[u8] = []
@@ -108,13 +112,17 @@ def _action(port: str, token: str, action: str) -> str:
     conn.close()
     data.append(u8(0))
     reply = data.decode_utf8()
-    if not reply.startswith("HTTP/1.1 202"): raise OSError("UI action was refused")
+    if not reply.startswith("HTTP/1.1 202"):
+        raise OSError("UI action was refused: " + reply[0:96])
     split = reply.find("\r\n\r\n", 0)
     return reply[split + 4:len(reply)]
 
 
 def _allowed(action: str) -> bool:
     if action == "manager" or action == "new_vm" or action == "extract_nearby_android_ap": return True
+    if action.find("open_image:") == 0:
+        return (len(action) > len("open_image:") and len(action) <= 2060 and
+                action.find("\n") < 0 and action.find("\r") < 0)
     prefixes: list[str] = ["select_vm:", "start_vm:", "stop_vm:",
                            "pause_vm:", "resume_vm:", "reset_vm:",
                            "ssh_console_vm:", "adb_console_vm:",
@@ -221,7 +229,10 @@ def _handle(line: str, port: str, token: str) -> str:
 
 def _serve() -> None:
     port = sys.argv[1] if len(sys.argv) > 1 else "8765"
-    token = sys.argv[2] if len(sys.argv) > 2 else ""
+    # The companion is paired with DaoMaiVM's local inspector, whose token is
+    # intentionally fixed and never exposed as a guest/backend setting. Do not
+    # depend on the runtime's optional argv tail for authentication.
+    token = "daomaivm-ui"
     prepare_input()
     frame: list[u8] = []
     overflow = False
