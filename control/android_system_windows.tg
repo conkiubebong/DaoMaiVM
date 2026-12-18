@@ -25,7 +25,8 @@ def classify_android_system_image(path: str) -> str:
 
 def android_system_boot_ready(image_kind: str, firmware_path: str) -> bool:
     """Only allow a system partition into launch when its boot path is ready."""
-    if image_kind == "sparse" or image_kind == "raw-super" or image_kind == "missing":
+    if (image_kind == "sparse" or image_kind == "raw-super" or
+            image_kind == "raw-super-missing-vendor" or image_kind == "missing"):
         return False
     return firmware_path != ""
 

@@ -234,6 +234,10 @@ def main() -> None:
     sparse_conversion_process = WindowsProcessSession("android-sparse-conversion")
     sparse_conversion_active: bool = False
     sparse_conversion_target: str = ""
+    super_extract_process = WindowsProcessSession("android-super-vendor-extraction")
+    super_extract_active: bool = False
+    super_extract_system_path: str = ""
+    super_extract_target: str = ""
     ap_worker_path: str = "work\\daomaivm-android-ap-worker.exe"
     if not file_exists(ap_worker_path):
         ap_worker_path = find_program("daomaivm-android-ap-worker")
@@ -508,6 +512,32 @@ def main() -> None:
                 pending_android_boot_path = ""
                 pending_android_ap_path = ""
                 notice = "Android sparse image conversion failed: " + conversion_event.error
+        # A Samsung super image contains vendor/product as logical partitions.
+        # Extract vendor in a child process so large images never enter the
+        # Tigr heap or block the DaoMaiUI frame loop.
+        if super_extract_active:
+            super_event = super_extract_process.pump(0)
+            if super_event.kind == "stopped":
+                super_extract_active = False
+                if file_exists(super_extract_target):
+                    pending_android_system_path = super_extract_system_path
+                    pending_android_system_kind = "raw-super"
+                    pending_android_vendor_image_path = super_extract_target
+                    new_iso_path = super_extract_system_path
+                    requested_arch = "aarch64"
+                    requested_guest = "android"
+                    notice = "Android super vendor partition extracted; choose matching boot image"
+                else:
+                    pending_android_system_kind = "raw-super-missing-vendor"
+                    notice = "Android super extraction produced no vendor image"
+                super_extract_system_path = ""
+                super_extract_target = ""
+            elif super_event.kind == "error":
+                super_extract_active = False
+                pending_android_system_kind = "raw-super-missing-vendor"
+                notice = "Android super vendor extraction failed: " + super_event.error
+                super_extract_system_path = ""
+                super_extract_target = ""
         # AP import also runs outside the UI thread. The worker produces the
         # parsed kernel, initrd, vendor ramdisk and DTB in one atomic-ish step.
         if ap_extraction_active:
@@ -550,6 +580,18 @@ def main() -> None:
                 pending_android_boot_path = ""
                 pending_android_ap_path = ""
                 notice = "Android image import cancelled"
+        if super_extract_active:
+            dk_chip(ui, "Extracting Android vendor…", True, ui.style.col_accent, "")
+            if dk_button(ui, "Cancel vendor extract", DK_BTN_PLAIN, ""):
+                super_extract_process.stop()
+                super_extract_active = False
+                if super_extract_target != "" and file_exists(super_extract_target):
+                    remove_file(super_extract_target)
+                super_extract_system_path = ""
+                super_extract_target = ""
+                pending_android_system_path = ""
+                pending_android_system_kind = ""
+                notice = "Android vendor extraction cancelled"
         if ap_extraction_active:
             dk_chip(ui, "Extracting Android AP…", True, ui.style.col_accent, "")
             if dk_button(ui, "Cancel AP import", DK_BTN_PLAIN, ""):
@@ -639,6 +681,9 @@ def main() -> None:
             if dct_menu_item(ui, "E&xit", "Alt+F4", 0, True):
                 stop_all_processes(processes)
                 sparse_conversion_process.stop()
+                super_extract_process.stop()
+                if super_extract_target != "" and file_exists(super_extract_target):
+                    remove_file(super_extract_target)
                 if sparse_conversion_target != "" and file_exists(sparse_conversion_target):
                     remove_file(sparse_conversion_target)
                 window.close()
@@ -781,7 +826,32 @@ def main() -> None:
                 if image_kind == "raw-ext4":
                     notice = "Android raw ext4 system partition selected; choose matching boot/vendor images before starting"
                 elif image_kind == "raw-super":
-                    notice = "Android super image selected; extract matching logical vendor/product partitions before starting"
+                    vendor_target: str = "work\\android\\vendor-vm-" + str(next_vm) + ".raw.img"
+                    if file_exists(vendor_target):
+                        pending_android_vendor_image_path = vendor_target
+                        notice = "Android super image selected; matching logical vendor found"
+                    elif sparse_worker_path == "":
+                        pending_android_system_kind = "raw-super-missing-vendor"
+                        notice = "Android super image selected; native logical-partition helper is unavailable"
+                    else:
+                        try:
+                            extract_plan = VmLaunchPlan(sparse_worker_path,
+                                                        ["extract", selected_system_path, "vendor", vendor_target])
+                            extract_event = super_extract_process.start_plan(extract_plan, 65536)
+                            if extract_event.kind != "running":
+                                raise ValueError(extract_event.error)
+                            super_extract_active = True
+                            super_extract_system_path = selected_system_path
+                            super_extract_target = vendor_target
+                            pending_android_system_path = ""
+                            pending_android_system_kind = "raw-super-missing-vendor"
+                            new_iso_path = ""
+                            requested_arch = ""
+                            requested_guest = ""
+                            notice = "Extracting Android logical vendor partition in background..."
+                        except Exception as super_error:
+                            pending_android_system_kind = "raw-super-missing-vendor"
+                            notice = "Android super vendor extraction could not start: " + str(super_error)
                 elif image_kind == "sparse":
                     notice = "Android sparse system image conversion failed; no VM was created"
                 auto_boot_path = find_android_boot_companion(new_iso_path)
@@ -1542,6 +1612,7 @@ def main() -> None:
             poll_wait = 50
     stop_all_processes(processes)
     sparse_conversion_process.stop()
+    super_extract_process.stop()
     ap_extraction_process.stop()
     ui_debug.close()
     window.close()
