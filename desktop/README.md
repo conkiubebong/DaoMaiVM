@@ -47,6 +47,9 @@ startup:
   interaction state and selected tabs, plus allowlisted semantic actions for
   manager/new VM, select/start/stop/pause/resume/reset, console/logs, close,
   NAT/LAN/none network changes, data creation/resize and clone requests;
+* authenticated UI MCP can queue `open_image:<absolute-path>` for an ISO/IMG,
+  raw, qcow2, IPSW or AP archive; the app validates the path and sends it
+  through the same bounded background import pipeline as the native dialog;
 * VM actions are routed through `VmManager` and never construct
   backend command lines in the UI.
 

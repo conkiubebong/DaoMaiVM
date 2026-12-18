@@ -15,13 +15,15 @@ events."""
 
 from tigr_net import listen, now_ms, Listener, Conn
 from daomaiui.core.context import Ui
-from daomaiui.debug.snapshot import dui_debug_snapshot, dui_debug_pick, dui_debug_events
+from daomaiui.render.raster import UiFramebuffer, dui_fb_to_ppm_region
+from daomaiui.debug.snapshot import dui_debug_snapshot, dui_debug_pick, dui_debug_events, dui_debug_json_str
 
 
 _MAX_REQUEST = 8192
 _MAX_CLIENTS = 8
 _CLIENT_MS = 2000
 _MAX_ACTIONS = 32
+_MAX_ACTION_BYTES = 4096
 
 
 class _Client:
@@ -39,10 +41,10 @@ class _Client:
         self.deadline = now_ms() + _CLIENT_MS
 
 
-def _response(status: str, body: str) -> list[u8]:
+def _response_type(status: str, body: str, content_type: str) -> list[u8]:
     raw: list[u8] = body.encode_utf8z()
     size = len(raw) - 1
-    head = "HTTP/1.1 " + status + "\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: " + str(size) + "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+    head = "HTTP/1.1 " + status + "\r\nContent-Type: " + content_type + "\r\nContent-Length: " + str(size) + "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
     out: list[u8] = head.encode_utf8z()
     out.pop()
     i = 0
@@ -52,6 +54,10 @@ def _response(status: str, body: str) -> list[u8]:
     return out
 
 
+def _response(status: str, body: str) -> list[u8]:
+    return _response_type(status, body, "application/json; charset=utf-8")
+
+
 class UiDebugServer:
     listener: Listener
     port: int                # the bound port (useful with port 0)
@@ -59,6 +65,8 @@ class UiDebugServer:
     token: str
     clients: list[_Client]
     actions: list[str]
+    framebuffer: UiFramebuffer
+    has_frame: bool
 
     def __init__(self, port: int = 8765, token: str = "") -> None:
         self.listener = listen("127.0.0.1:" + str(port), 8)
@@ -69,6 +77,8 @@ class UiDebugServer:
         self.token = token
         self.clients = []
         self.actions = []
+        self.framebuffer = UiFramebuffer()
+        self.has_frame = False
 
     def _answer(self, ui: Ui, request: str) -> list[u8]:
         lines = request.split("\r\n")
@@ -106,6 +116,33 @@ class UiDebugServer:
             if first[0] != "GET":
                 return _response("405 Method Not Allowed", "{\"error\":\"method not allowed\"}")
             return _response("200 OK", dui_debug_events(ui))
+        if first[1].find("/screenshot") == 0:
+            if first[0] != "GET":
+                return _response("405 Method Not Allowed", '{"error":"GET required"}')
+            if not self.has_frame:
+                return _response("409 Conflict", '{"error":"no rendered frame is available"}')
+            x = 0
+            y = 0
+            w = 640
+            h = 480
+            query_at = first[1].find("?")
+            if query_at >= 0:
+                query = first[1][query_at + 1:len(first[1])]
+                for item in query.split("&"):
+                    pair = item.split("=")
+                    if len(pair) == 2:
+                        try:
+                            if pair[0] == "x": x = int(pair[1])
+                            elif pair[0] == "y": y = int(pair[1])
+                            elif pair[0] == "w": w = int(pair[1])
+                            elif pair[0] == "h": h = int(pair[1])
+                        except Exception:
+                            return _response("400 Bad Request", '{"error":"screenshot coordinates must be integers"}')
+            try:
+                ppm = dui_fb_to_ppm_region(self.framebuffer, x, y, w, h)
+                return _response_type("200 OK", ppm, "image/x-portable-pixmap")
+            except ValueError as error:
+                return _response("400 Bad Request", '{"error":' + dui_debug_json_str(str(error)) + '}')
         if first[1].find("/pick?x=") == 0:
             if first[0] != "GET":
                 return _response("405 Method Not Allowed", '{"error":"GET required"}')
@@ -124,7 +161,7 @@ class UiDebugServer:
                 return _response("405 Method Not Allowed", '{"error":"POST required"}')
             if self.token == "":
                 return _response("401 Unauthorized", '{"error":"action endpoint requires a token"}')
-            if body == "" or len(body) > 128:
+            if body == "" or len(body) > _MAX_ACTION_BYTES:
                 return _response("400 Bad Request", '{"error":"invalid action"}')
             if len(self.actions) >= _MAX_ACTIONS:
                 return _response("429 Too Many Requests", '{"error":"action queue full"}')
@@ -220,6 +257,12 @@ class UiDebugServer:
             else:
                 c.conn.close()
         self.clients = keep
+
+    def poll_frame(self, ui: Ui, framebuffer: UiFramebuffer) -> None:
+        """Serve inspector requests with the last rendered framebuffer."""
+        self.framebuffer = framebuffer
+        self.has_frame = True
+        self.poll(ui)
 
     def take_action(self) -> str:
         """Take one queued semantic action, or return an empty string."""

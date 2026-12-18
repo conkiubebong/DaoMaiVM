@@ -19,7 +19,7 @@ foreach ($file in @($server, $snapshot)) {
 
 $serverText = Get-Content -LiteralPath $server -Raw
 $snapshotText = Get-Content -LiteralPath $snapshot -Raw
-foreach ($marker in @("POST /action", "/pick?x=", "/events", "_MAX_ACTIONS = 32", "def take_action", "action endpoint requires a token")) {
+foreach ($marker in @("POST /action", "/pick?x=", "/events", "_MAX_ACTIONS = 32", "_MAX_ACTION_BYTES = 4096", "def take_action", "action endpoint requires a token")) {
     if ($serverText.IndexOf($marker, [StringComparison]::Ordinal) -lt 0) {
         throw "DaoMaiUI server overlay is incomplete; missing marker: $marker"
     }
