@@ -30,6 +30,16 @@ copied from another board:
 
 ## Recommended profile contract
 
+The source audit is now reproducible in the ignored research checkout
+`work/research/aosp-hardware-interfaces` at commit
+`5ecadeb354186260fbf2cb223eb712c79b640119`. Its `default/Android.bp` and
+`BootControl.h` confirm that the stock service is not an NDK-only drop-in: it
+links generated AIDL `BnBootControl`, `libboot_control`, `libbinder_ndk`,
+`libbase` and `liblog`, and is packaged with an APEX/vendor init service. The
+current SDK/NDK installation has AIDL headers/tools but no matching
+`libboot_control` or platform service build graph, so DaoMaiVM must not emit a
+fake host-side replacement and call it a guest HAL.
+
 For a DaoMaiVM emulator-only, single-slot profile, build a dedicated vendor
 service with these explicit semantics:
 
