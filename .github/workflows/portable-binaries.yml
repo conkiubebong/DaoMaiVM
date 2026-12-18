@@ -41,14 +41,17 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path compiler-bin | Out-Null
           $compilerZip = Join-Path $env:RUNNER_TEMP 'tigr-windows-x64-embeddable.zip'
-          Invoke-WebRequest -Uri "https://github.com/conkiubebong/Tigr/releases/download/$env:TIGR_RELEASE/tigr-$env:TIGR_RELEASE-windows-x64-embeddable.zip" -OutFile $compilerZip
+          Invoke-WebRequest -Uri "https://github.com/conkiubebong/Tigr/releases/download/${env:TIGR_RELEASE}/tigr-${env:TIGR_RELEASE}-windows-x64-embeddable.zip" -OutFile $compilerZip
           Expand-Archive $compilerZip compiler-bin/home
           "DAOMAI=$((Resolve-Path compiler-bin/home/daomai.exe).Path)" >> $env:GITHUB_ENV
       - name: Download Linux Tigr compiler
         if: runner.os == 'Linux'
         run: |
+          set -euxo pipefail
           mkdir -p compiler-bin/home
-          curl --fail --location --retry 3 "https://github.com/conkiubebong/Tigr/releases/download/${TIGR_RELEASE}/tigr-${TIGR_RELEASE}-linux-x64.tar.gz" -o compiler-bin/tigr-linux-x64.tar.gz
+          compiler_asset="tigr-${TIGR_RELEASE}-linux-x64.tar.gz"
+          compiler_url="https://github.com/conkiubebong/Tigr/releases/download/${TIGR_RELEASE}/${compiler_asset}"
+          curl --fail --location --retry 3 "$compiler_url" -o compiler-bin/tigr-linux-x64.tar.gz
           tar -xzf compiler-bin/tigr-linux-x64.tar.gz -C compiler-bin/home
           echo "DAOMAI=$PWD/compiler-bin/home/daomai" >> "$GITHUB_ENV"
           chmod +x compiler-bin/home/daomai
