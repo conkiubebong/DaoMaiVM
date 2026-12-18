@@ -60,6 +60,7 @@ try {
         "run_mcp_windows_smoke.ps1",
         "run_daomaiui_mcp_smoke.ps1",
         "run_daomaiui_workspace_env_smoke.ps1",
+        "run_android_sparse_native_smoke.ps1",
         "run_android_sparse_worker_smoke.ps1",
         "run_android_adb_worker_smoke.ps1",
         "run_android_ap_worker_smoke.ps1",
