@@ -37,7 +37,7 @@ def build_android_avd_plan(executable: str, avd_name: str, avd_home: str,
         raise ValueError("AVD home contains a NUL byte")
     args: list[str] = ["-avd", avd_name, "-port", str(port),
                        "-no-window", "-no-audio", "-no-boot-anim",
-                       "-gpu", "swiftshader_indirect"]
+                       "-gpu", "swiftshader"]
     if no_snapshot: args.append("-no-snapshot")
     if wipe_data: args.append("-wipe-data")
     return VmLaunchPlan(executable, args, "ANDROID_AVD_HOME", avd_home)

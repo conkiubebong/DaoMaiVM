@@ -41,7 +41,7 @@ try {
     $args = @(
         "-avd", $avdName, "-port", $port,
         "-no-window", "-no-audio", "-no-boot-anim",
-        "-gpu", "swiftshader_indirect", "-no-snapshot", "-wipe-data"
+        "-gpu", "swiftshader", "-no-snapshot", "-wipe-data"
     )
     $process = Start-Process -FilePath $emu -ArgumentList $args -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -WindowStyle Hidden
     $deadline = (Get-Date).AddSeconds(240)
