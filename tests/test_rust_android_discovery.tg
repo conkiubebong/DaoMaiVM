@@ -1,0 +1,10 @@
+from control.discovery_windows import find_rust_android_backend
+from proc_windows import proc_getenv
+
+
+# Discovery is intentionally opt-in and must not select a generic PATH `emu`.
+path = find_rust_android_backend()
+override = proc_getenv("DAOMAIVM_RUST_ANDROID_BACKEND")
+if override == "":
+    assert path == "" or path == "work\\runtime\\simee-emu.exe"
+print("test_rust_android_discovery: ok")
