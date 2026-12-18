@@ -25,6 +25,7 @@ jobs:
         working-directory: native/android-sparse-stream
         run: cargo test --locked
       - name: Build Windows helper
+        working-directory: native/android-sparse-stream
         run: cargo build --locked --target x86_64-pc-windows-gnu --release
       - name: Verify PE artifact
         run: |
