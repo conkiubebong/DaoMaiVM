@@ -65,6 +65,7 @@ def test_android_kernel_profile() -> None:
     android_append = plan.args[plan.args.index("-append") + 1]
     assert "androidboot.zygote=zygote64" in android_append
     assert "androidboot.hardware=ranchu" in android_append
+    assert "virtio-rng-pci" in plan.args
 
 
 def test_android_vendor_dtb_profile() -> None:
@@ -82,14 +83,16 @@ def test_android_vendor_dtb_profile() -> None:
         "images/system.img", "data/vendor-image.img", 512, "raw", "images/ramdisk.img",
         "", "", "images/vendor.img")
     vendor_plan = build_vm_launch_plan(vendor_image, "compatibility-backend", "tcg")
-    assert "file=images/vendor.img,if=virtio,format=raw,readonly=on" in vendor_plan.args
+    assert "file=images/vendor.img,if=none,id=android_vendor,format=raw,readonly=on" in vendor_plan.args
+    assert "virtio-blk-device,drive=android_vendor" in vendor_plan.args
     metadata_image = VmProfile(
         "android-metadata", "Android metadata", "aarch64", "virt", 512, 1,
         "", "", "raw", "images/Image", "none", "", "", [], "android", "",
         "images/system.img", "data/metadata-data.img", 512, "raw",
         "images/ramdisk.img", "", "", "images/vendor.img", "images/metadata.img")
     metadata_plan = build_vm_launch_plan(metadata_image, "compatibility-backend", "tcg")
-    assert "file=images/metadata.img,if=virtio,format=raw" in metadata_plan.args
+    assert "file=images/metadata.img,if=none,id=android_metadata,format=raw" in metadata_plan.args
+    assert "virtio-blk-device,drive=android_metadata" in metadata_plan.args
 
 
 def test_small_architecture_profiles() -> None:
