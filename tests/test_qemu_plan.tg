@@ -64,7 +64,10 @@ def test_android_kernel_profile() -> None:
     assert "-append" in plan.args
     android_append = plan.args[plan.args.index("-append") + 1]
     assert "androidboot.zygote=zygote64" in android_append
+    assert "console=ttyAMA0,115200" in android_append
     assert "androidboot.hardware=ranchu" in android_append
+    assert "androidboot.crypto.state=encrypted" in android_append
+    assert "androidboot.boot_devices=a003600.virtio_mmio" in android_append
     assert "virtio-rng-pci" in plan.args
 
 
@@ -84,7 +87,7 @@ def test_android_vendor_dtb_profile() -> None:
         "", "", "images/vendor.img")
     vendor_plan = build_vm_launch_plan(vendor_image, "compatibility-backend", "tcg")
     assert "file=images/vendor.img,if=none,id=android_vendor,format=raw,readonly=on" in vendor_plan.args
-    assert "virtio-blk-device,drive=android_vendor" in vendor_plan.args
+    assert "virtio-blk-device,bus=virtio-mmio-bus.28,drive=android_vendor" in vendor_plan.args
     metadata_image = VmProfile(
         "android-metadata", "Android metadata", "aarch64", "virt", 512, 1,
         "", "", "raw", "images/Image", "none", "", "", [], "android", "",
@@ -92,8 +95,8 @@ def test_android_vendor_dtb_profile() -> None:
         "images/ramdisk.img", "", "", "images/vendor.img", "images/metadata.img")
     metadata_plan = build_vm_launch_plan(metadata_image, "compatibility-backend", "tcg")
     assert "file=images/metadata.img,if=none,id=android_metadata,format=raw" in metadata_plan.args
-    assert "virtio-blk-device,drive=android_metadata" in metadata_plan.args
-    assert metadata_plan.args.index("virtio-blk-device,drive=android_data") < metadata_plan.args.index("virtio-blk-device,drive=android_metadata")
+    assert "virtio-blk-device,bus=virtio-mmio-bus.30,drive=android_metadata" in metadata_plan.args
+    assert metadata_plan.args.index("virtio-blk-device,bus=virtio-mmio-bus.29,drive=android_data") < metadata_plan.args.index("virtio-blk-device,bus=virtio-mmio-bus.30,drive=android_metadata")
 
 
 def test_small_architecture_profiles() -> None:
