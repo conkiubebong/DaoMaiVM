@@ -79,6 +79,9 @@ jobs:
             New-Item -ItemType Directory -Force -Path $moduleRoot | Out-Null
             Expand-Archive -LiteralPath $zip -DestinationPath $moduleRoot -Force
           }
+      - name: Install DaoMaiUI release module
+        shell: pwsh
+        run: |
           $uiUrl = 'https://github.com/conkiubebong/tigr_daomaiui/releases/download/v0.3.24/tigr_daomaiui-v0.3.24.zip'
           $uiZip = Join-Path $env:RUNNER_TEMP 'tigr_daomaiui-v0.3.24.zip'
           Invoke-WebRequest -Uri $uiUrl -OutFile $uiZip
