@@ -1,0 +1,103 @@
+"""Small, explicit Android debug-system overlay worker.
+
+The selected system image is only ever used as a read-only COW backing file.
+This worker creates the runtime qcow2 layer and records it on the profile; it
+does not inspect or rewrite Android files, patch init, or claim that Android
+completed boot.  A caller must release the layer only after its VM is stopped.
+"""
+
+from control.profile import VmProfile, validate_profile
+from control.storage_windows import create_cow_overlay
+from tigrfs_windows import exists, file_size, remove_file
+
+
+class AndroidDebugOverlayPlan:
+    backing_path: str
+    overlay_path: str
+    virtual_size_mb: int
+    mode: str
+    boot_claim: str
+    full_boot_verified: bool
+
+    def __init__(self, backing_path: str, overlay_path: str,
+                 virtual_size_mb: int) -> None:
+        self.backing_path = backing_path
+        self.overlay_path = overlay_path
+        self.virtual_size_mb = virtual_size_mb
+        self.mode = "external-system-cow"
+        self.boot_claim = "debug-overlay-only"
+        self.full_boot_verified = False
+
+
+def _parent_safe_path(path: str, field: str) -> None:
+    if path == "" or "\0" in path or "," in path:
+        raise ValueError(field + " is invalid")
+    normalized: str = path.replace("\\", "/")
+    for part in normalized.split("/"):
+        if part == "..":
+            raise ValueError(field + " cannot contain parent traversal")
+
+
+def build_android_debug_overlay_plan(profile: VmProfile,
+                                     overlay_path: str,
+                                     backing_size_mb: int,
+                                     requested_size_mb: int = 0) -> AndroidDebugOverlayPlan:
+    """Validate a runtime overlay without touching the filesystem."""
+    validate_profile(profile)
+    if profile.guest != "android":
+        raise ValueError("debug system overlay requires an Android profile")
+    if profile.system_image_path == "":
+        raise ValueError("Android profile has no external system image")
+    if profile.system_overlay_path != "":
+        raise ValueError("Android profile already has a system overlay")
+    _parent_safe_path(profile.system_image_path, "system image path")
+    _parent_safe_path(overlay_path, "overlay path")
+    if profile.system_image_path == overlay_path:
+        raise ValueError("overlay must differ from the system backing image")
+    if requested_size_mb < 0:
+        raise ValueError("overlay size must not be negative")
+
+    # A qcow2 overlay of a raw GPT/super image must retain the backing disk's
+    # whole virtual size.  The caller supplies the bounded size observation;
+    # the COW file stays sparse and does not copy the multi-gigabyte backing.
+    if backing_size_mb < 128:
+        backing_size_mb = 128
+    size: int = requested_size_mb if requested_size_mb > 0 else backing_size_mb
+    if size < backing_size_mb:
+        raise ValueError("overlay size is smaller than the system backing image")
+    return AndroidDebugOverlayPlan(profile.system_image_path, overlay_path, size)
+
+
+class AndroidDebugOverlayWorker:
+    """Prepare and release one stopped-VM debug overlay at a time."""
+
+    def prepare(self, profile: VmProfile, image_tool: str,
+                overlay_path: str, requested_size_mb: int = 0) -> AndroidDebugOverlayPlan:
+        if image_tool == "" or "\0" in image_tool or "," in image_tool:
+            raise ValueError("image tool is invalid")
+        if not exists(profile.system_image_path) or file_size(profile.system_image_path) <= 0:
+            raise ValueError("system backing image does not exist")
+        backing_size_mb: int = (file_size(profile.system_image_path) + 1048575) // 1048576
+        plan = build_android_debug_overlay_plan(profile, overlay_path,
+                                                backing_size_mb, requested_size_mb)
+        if exists(plan.overlay_path):
+            raise ValueError("overlay target already exists")
+        create_cow_overlay(image_tool, plan.backing_path, plan.overlay_path,
+                           plan.virtual_size_mb, "raw")
+        # The profile now points at the runtime layer, while the original
+        # external path remains unchanged and is still the durable backing.
+        profile.system_overlay_path = plan.overlay_path
+        validate_profile(profile)
+        return plan
+
+    def release(self, profile: VmProfile, vm_running: bool = False) -> None:
+        """Delete only the generated layer; never delete the external system."""
+        if vm_running:
+            raise ValueError("stop the Android VM before releasing its overlay")
+        overlay_path: str = profile.system_overlay_path
+        if overlay_path == "":
+            return
+        if exists(overlay_path):
+            remove_file(overlay_path)
+        profile.system_overlay_path = ""
+        validate_profile(profile)

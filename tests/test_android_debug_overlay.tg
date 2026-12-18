@@ -1,0 +1,69 @@
+from control.android_debug_overlay_windows import build_android_debug_overlay_plan
+from control.android_debug_overlay_windows import AndroidDebugOverlayWorker
+from control.discovery_windows import find_image_tool
+from control.profile import VmProfile, build_vm_launch_plan
+from tigrfs_windows import exists, file_size, remove_file, write_file
+
+
+profile = VmProfile("android-debug", "Android debug", "aarch64", "virt",
+                    1024, 2, "", "", "raw", "images/Image", "none", "", "",
+                    [], "android", "", "F:/images/system.img",
+                    "work/android-debug-data.img", 4096, "raw")
+plan = build_android_debug_overlay_plan(profile,
+                                        "work/android-debug-system.qcow2",
+                                        4096)
+assert plan.backing_path == "F:/images/system.img"
+assert plan.overlay_path == "work/android-debug-system.qcow2"
+assert plan.virtual_size_mb == 4096
+assert plan.mode == "external-system-cow"
+assert plan.boot_claim == "debug-overlay-only"
+assert not plan.full_boot_verified
+
+profile.system_overlay_path = plan.overlay_path
+launch = build_vm_launch_plan(profile, "backend", "tcg")
+system_arg: str = ""
+for argument in launch.args:
+    if argument.find("android-debug-system.qcow2") >= 0:
+        system_arg = argument
+assert system_arg.find("readonly=on") < 0
+assert "android_system" in system_arg
+assert profile.system_image_path == "F:/images/system.img"
+
+failed_size: bool = False
+try:
+    # A COW layer smaller than the GPT/super backing disk is unsafe.
+    build_android_debug_overlay_plan(VmProfile("android-debug-2", "Android debug 2",
+                                              "aarch64", "virt", 1024, 2, "", "",
+                                              "raw", "images/Image", "none", "", "",
+                                              [], "android", "", "F:/images/system.img"),
+                                    "work/too-small.qcow2", 4096, 2048)
+except ValueError as error:
+    failed_size = str(error).find("smaller") >= 0
+assert failed_size
+
+# Exercise the real worker when the optional image tool is installed.  This
+# verifies that the backing file stays byte-for-byte sized while the generated
+# layer is removed by release.
+image_tool = find_image_tool()
+if image_tool != "":
+    backing = "work/android-debug-overlay-backing.img"
+    overlay = "work/android-debug-overlay-runtime.qcow2"
+    if exists(backing): remove_file(backing)
+    if exists(overlay): remove_file(overlay)
+    write_file(backing, [0x53, 0xef, 0x01, 0x02])
+    worker_profile = VmProfile("android-debug-worker", "Android debug worker",
+                               "aarch64", "virt", 1024, 2, "", "", "raw",
+                               "images/Image", "none", "", "", [], "android",
+                               "", backing, "work/android-debug-worker-data.img",
+                               4096, "raw")
+    worker = AndroidDebugOverlayWorker()
+    worker_plan = worker.prepare(worker_profile, image_tool, overlay)
+    assert worker_plan.boot_claim == "debug-overlay-only"
+    assert worker_profile.system_overlay_path == overlay
+    assert file_size(backing) == 4
+    worker.release(worker_profile, False)
+    assert not exists(overlay)
+    assert worker_profile.system_overlay_path == ""
+    remove_file(backing)
+
+print("test_android_debug_overlay: ok")

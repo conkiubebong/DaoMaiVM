@@ -7,7 +7,7 @@ profile = VmProfile("save-1", "Saved VM", "aarch64", "virt", 512, 1,
                     [PortForward("tcp", "127.0.0.1", 22022, 22)], "android", "",
                     "images/system.img", "data/save.img", 2048, "raw",
                     "work/save-ramdisk.img", "work/save-vendor.img", "work/save.dtb",
-                    "images/vendor.img", "images/metadata.img")
+                    "images/vendor.img", "images/metadata.img", "work/save-system-overlay.qcow2")
 encoded = encode_profiles([profile])
 restored = decode_profiles(encoded)
 assert len(restored) == 1
@@ -21,5 +21,6 @@ assert restored[0].vendor_ramdisk_path == "work/save-vendor.img"
 assert restored[0].dtb_path == "work/save.dtb"
 assert restored[0].vendor_image_path == "images/vendor.img"
 assert restored[0].metadata_image_path == "images/metadata.img"
+assert restored[0].system_overlay_path == "work/save-system-overlay.qcow2"
 assert decode_profiles("[]") == []
 print("test_workspace: ok")
