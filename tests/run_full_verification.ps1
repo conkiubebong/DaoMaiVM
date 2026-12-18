@@ -10,10 +10,10 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 $failed = @()
 
-if ($MemoryCompiler -eq "" -and $env:DAOMAIVM_MEMORY_COMPILER -ne "") {
+if ($MemoryCompiler -eq "" -and -not [string]::IsNullOrWhiteSpace($env:DAOMAIVM_MEMORY_COMPILER)) {
     $MemoryCompiler = $env:DAOMAIVM_MEMORY_COMPILER
 }
-if ($CompilerTests -eq "" -and $env:DAOMAIVM_COMPILER_TESTS -ne "") {
+if ($CompilerTests -eq "" -and -not [string]::IsNullOrWhiteSpace($env:DAOMAIVM_COMPILER_TESTS)) {
     $CompilerTests = $env:DAOMAIVM_COMPILER_TESTS
 }
 
