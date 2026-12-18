@@ -1,0 +1,62 @@
+"""Evidence-driven Android guest readiness classification.
+
+Host process and control-socket liveness are intentionally not treated as
+guest boot evidence. This parser is pure and bounded so serial/ADB adapters can
+feed it later without coupling transport code to the MCP/UI layer.
+"""
+
+
+class AndroidReadiness:
+    host_process: str
+    control: str
+    first_stage: str
+    framework: str
+    adb: str
+    claim: str
+    evidence: list[str]
+    boot_generation: int
+
+    def __init__(self, host_process: str, control: str, first_stage: str,
+                 framework: str, adb: str, claim: str,
+                 evidence: list[str], boot_generation: int) -> None:
+        self.host_process = host_process
+        self.control = control
+        self.first_stage = first_stage
+        self.framework = framework
+        self.adb = adb
+        self.claim = claim
+        self.evidence = evidence
+        self.boot_generation = boot_generation
+
+
+def parse_android_guest_evidence(serial_text: str,
+                                 adb_boot_completed: str,
+                                 boot_generation: int) -> AndroidReadiness:
+    """Classify only explicit first-stage, framework and ADB evidence."""
+    if boot_generation < 0:
+        raise ValueError("boot generation must not be negative")
+    first_stage: bool = serial_text.find("init first stage started") >= 0 or \
+        serial_text.find("first stage") >= 0 or \
+        serial_text.find("zygote-start") >= 0
+    boot_control_failed: bool = serial_text.find("IBootControl/default") >= 0 or \
+        serial_text.find("Error getting bootctrl") >= 0
+    adb_ready: bool = adb_boot_completed.strip() == "1"
+    evidence: list[str] = []
+    if first_stage:
+        evidence.append("serial:first-stage")
+    if boot_control_failed:
+        evidence.append("serial:boot-control-failure")
+    if adb_ready:
+        evidence.append("adb:sys.boot_completed=1")
+    if adb_ready:
+        return AndroidReadiness("running", "verified", "observed" if first_stage else "not_observed",
+                               "ready", "ready", "framework_ready", evidence,
+                               boot_generation)
+    if first_stage:
+        return AndroidReadiness("running", "verified", "observed",
+                               "failed" if boot_control_failed else "not_observed",
+                               "not_observed", "first_stage_only", evidence,
+                               boot_generation)
+    return AndroidReadiness("running", "verified", "not_observed", "not_observed",
+                           "not_observed", "control_only", evidence,
+                           boot_generation)
