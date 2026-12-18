@@ -260,6 +260,17 @@ def _android_boot_append(profile: VmProfile) -> str:
             "androidboot.flash.locked=0 androidboot.force_normal_boot=1")
 
 
+def _android_mmio_drive(args: list[str], path: str, drive_id: str,
+                        disk_format: str, readonly: bool) -> None:
+    """Attach one Android disk as a virtio-mmio block device."""
+    spec: str = ("file=" + path + ",if=none,id=" + drive_id +
+                 ",format=" + disk_format)
+    if readonly:
+        spec = spec + ",readonly=on"
+    args += ["-drive", spec,
+             "-device", "virtio-blk-device,drive=" + drive_id]
+
+
 def build_vm_launch_plan(profile: VmProfile, executable: str,
                          accelerator: str) -> VmLaunchPlan:
     """Build argv for a minimal system-emulation session."""
@@ -281,25 +292,47 @@ def build_vm_launch_plan(profile: VmProfile, executable: str,
         args += ["-initrd", profile.initrd_path]
     if profile.dtb_path != "":
         args += ["-dtb", profile.dtb_path]
-    if profile.guest == "android":
+    android_generic: bool = profile.guest == "android" and profile.machine == "virt"
+    if android_generic:
         android_append: str = _android_boot_append(profile)
         if android_append != "":
             args += ["-append", android_append]
+        args += ["-device", "virtio-rng-pci"]
     if profile.disk_path != "":
-        args += ["-drive", "file=" + profile.disk_path +
-                 ",if=virtio,format=" + profile.disk_format]
+        if android_generic:
+            _android_mmio_drive(args, profile.disk_path, "android_disk",
+                                profile.disk_format, False)
+        else:
+            args += ["-drive", "file=" + profile.disk_path +
+                     ",if=virtio,format=" + profile.disk_format]
     if profile.system_image_path != "":
-        args += ["-drive", "file=" + profile.system_image_path +
-                 ",if=virtio,format=raw,readonly=on"]
+        if android_generic:
+            _android_mmio_drive(args, profile.system_image_path,
+                                "android_system", "raw", True)
+        else:
+            args += ["-drive", "file=" + profile.system_image_path +
+                     ",if=virtio,format=raw,readonly=on"]
     if profile.vendor_image_path != "":
-        args += ["-drive", "file=" + profile.vendor_image_path +
-                 ",if=virtio,format=raw,readonly=on"]
+        if android_generic:
+            _android_mmio_drive(args, profile.vendor_image_path,
+                                "android_vendor", "raw", True)
+        else:
+            args += ["-drive", "file=" + profile.vendor_image_path +
+                     ",if=virtio,format=raw,readonly=on"]
     if profile.metadata_image_path != "":
-        args += ["-drive", "file=" + profile.metadata_image_path +
-                 ",if=virtio,format=raw"]
+        if android_generic:
+            _android_mmio_drive(args, profile.metadata_image_path,
+                                "android_metadata", "raw", False)
+        else:
+            args += ["-drive", "file=" + profile.metadata_image_path +
+                     ",if=virtio,format=raw"]
     if profile.data_path != "":
-        args += ["-drive", "file=" + profile.data_path +
-                 ",if=virtio,format=" + profile.data_format]
+        if android_generic:
+            _android_mmio_drive(args, profile.data_path, "android_data",
+                                profile.data_format, False)
+        else:
+            args += ["-drive", "file=" + profile.data_path +
+                     ",if=virtio,format=" + profile.data_format]
     if profile.iso_path != "":
         args += ["-cdrom", profile.iso_path]
 
