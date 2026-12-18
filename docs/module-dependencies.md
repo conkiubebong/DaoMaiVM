@@ -14,12 +14,12 @@ being satisfied by a developer-local checkout. The Windows UI release build
 and MCP smoke were rerun after installation.
 
 The public lock entries were also refreshed and verified for `tigr_daomaiui
-v0.3.24`, `tigr_net v0.3.2`, `tigr_json v0.4.3`, `tigr_base64 v0.2.2`,
+v0.3.25`, `tigr_net v0.3.2`, `tigr_json v0.4.3`, `tigr_base64 v0.2.2`,
 `tigr_sha256 v0.4.0`, `tigr_serial v0.2.2`, and `tigr_elf v0.2.1`. The lockfile contains one entry per package; the previous
 duplicate `tigr_lz4` entry was removed.
 
-The lock is pinned to `tigr_daomaiui v0.3.24`. This workspace additionally
-pairs the v0.3.24 DaoMaiUI MCP/debug surface with a local product overlay on the
+The lock is pinned to `tigr_daomaiui v0.3.25`. This workspace additionally
+pairs the v0.3.25 DaoMaiUI MCP/debug surface with a local product overlay on the
 installed/source debug server and snapshot module, adding a
 bounded authenticated `/pick?x=&y=` and `/events` endpoints used by `ui_pick`
 and `ui_events`. The patch is
@@ -41,7 +41,8 @@ the published entry exactly:
 
 The ZIP's embedded `update.json` is stale (`latest=v0.3.21` and no `v0.3.22`
 entry). This is recorded as metadata drift, not a hash failure. The project
-lock remains at v0.3.24 because the current Manager overlay requires the newer
+lock is now v0.3.25 because it contains the published Cocoa
+`daomaiui.platform.macos.UiWindow` adapter and retains the newer
 `UiDebugServer.poll_frame` contract; compiling the v0.3.22 module produced
 duplicate inspector definitions, conflicting Win32 timer externs and no
 `poll_frame`. The standalone v0.3.22 native MCP still passed initialize and

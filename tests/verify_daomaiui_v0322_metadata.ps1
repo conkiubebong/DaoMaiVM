@@ -28,7 +28,7 @@ if ($metadata -match '"v0\.3\.22"\s*:') {
 }
 
 $lock = Get-Content (Join-Path (Split-Path $PSScriptRoot -Parent) "tigr.modules.lock") -Raw
-if ($lock -notmatch 'name = "tigr_daomaiui"\s+version = "v0\.3\.24"') {
-    throw "DaoMaiVM lock must remain on compatible v0.3.24"
+if ($lock -notmatch 'name = "tigr_daomaiui"\s+version = "v0\.3\.25"') {
+    throw "DaoMaiVM lock must remain on compatible v0.3.25"
 }
 Write-Host "daomaiui_v0322_metadata: PASS (hash verified; embedded metadata stale and recorded)"

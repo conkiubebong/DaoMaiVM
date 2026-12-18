@@ -7,11 +7,20 @@ if ([string]::IsNullOrWhiteSpace($DaoMaiUI)) {
     $DaoMaiUI = $env:DAOMAIVM_DAOMAIUI_SOURCE
 }
 if ([string]::IsNullOrWhiteSpace($DaoMaiUI)) {
-    $DaoMaiUI = Join-Path (Split-Path $PSScriptRoot -Parent) "..\tigr_daomaiui"
+    $project = Split-Path $PSScriptRoot -Parent
+    $tigr = Join-Path $project "modules\tigr_daomaiui"
+    $native = Join-Path $project "native\daomaiui-macos"
+} else {
+    $tigr = $DaoMaiUI
+    $native = $DaoMaiUI
 }
-$tigr = Join-Path $DaoMaiUI "daomaiui\platform\macos.tg"
-$header = Join-Path $DaoMaiUI "native\macos\daomaiui_macos.h"
-$objc = Join-Path $DaoMaiUI "native\macos\daomaiui_macos.m"
+$tigr = Join-Path $tigr "daomaiui\platform\macos.tg"
+$header = Join-Path $native "native\macos\daomaiui_macos.h"
+$objc = Join-Path $native "native\macos\daomaiui_macos.m"
+if ([string]::IsNullOrWhiteSpace($DaoMaiUI)) {
+    $header = Join-Path $native "daomaiui_macos.h"
+    $objc = Join-Path $native "daomaiui_macos.m"
+}
 foreach ($path in @($tigr, $header, $objc)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "missing DaoMaiUI macOS source: $path"
