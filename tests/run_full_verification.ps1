@@ -3,7 +3,8 @@ param(
     [string]$MemoryCompiler = "",
     [string]$CompilerTests = "",
     [switch]$SkipLive,
-    [switch]$IncludeAndroidGeneric
+    [switch]$IncludeAndroidGeneric,
+    [switch]$IncludeAndroidArm64Tcg
 )
 
 $ErrorActionPreference = "Stop"
@@ -91,6 +92,9 @@ try {
     )
     if ($IncludeAndroidGeneric) {
         $windows += "run_android_generic_boot_smoke.ps1"
+    }
+    if ($IncludeAndroidArm64Tcg) {
+        $windows += "run_android_arm64_tcg_smoke.ps1"
     }
     foreach ($scriptName in $windows) {
         Invoke-Gate $scriptName {

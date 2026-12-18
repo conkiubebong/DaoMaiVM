@@ -1,0 +1,16 @@
+from tigrfs_windows import exists, read_text
+
+
+serial_path = "work/android-arm64-tcg-serial.log"
+if not exists(serial_path):
+    raise ValueError("ARM64 TCG serial log was not created")
+serial = read_text(serial_path)
+if len(serial) < 64:
+    raise ValueError("ARM64 TCG serial log is too short")
+if serial.find("Linux version") < 0 and serial.find("Booting Linux") < 0:
+    raise ValueError("ARM64 TCG kernel marker was not observed")
+first_stage = serial.find("init first stage") >= 0 or serial.find("first stage") >= 0
+boot_control = serial.find("IBootControl/default") >= 0 or serial.find("Error getting bootctrl") >= 0
+print("android_arm64_tcg_integration: kernel=observed first_stage=" +
+      ("observed" if first_stage else "not-observed") +
+      " bootcontrol=" + ("reported" if boot_control else "not-reported"))
