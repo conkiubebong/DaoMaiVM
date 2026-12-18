@@ -49,7 +49,10 @@ try {
     if ($stopExit -ne 0) {
         throw "native stop command failed with $stopExit"
     }
-    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    # WHPX teardown stops vCPUs, IME and irq workers in sequence. Keep this
+    # bounded, but allow the native process to reap after the control server
+    # has acknowledged stop on slower Windows hosts.
+    $deadline = [DateTime]::UtcNow.AddSeconds(15)
     do {
         Start-Sleep -Milliseconds 100
         $process.Refresh()
