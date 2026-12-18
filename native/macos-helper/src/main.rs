@@ -13,13 +13,6 @@ use std::path::Path;
 
 #[cfg(target_os = "macos")]
 unsafe extern "C" {
-    fn daomaivm_vz_restore_validate(
-        restore_path: *const std::ffi::c_char,
-        requested_cpus: u32,
-        requested_memory: u64,
-        error_buffer: *mut std::ffi::c_char,
-        error_length: usize,
-    ) -> i32;
     fn daomaivm_vz_is_supported() -> i32;
     fn daomaivm_vz_restore_start(
         restore_path: *const std::ffi::c_char,
@@ -213,29 +206,6 @@ fn native_probe() -> Result<(), String> {
     }
 }
 
-#[cfg(target_os = "macos")]
-fn native_restore_validate(path: &str, cpus: u32, memory_mb: u32) -> Result<(), String> {
-    use std::ffi::{CStr, CString};
-    let path = CString::new(path).map_err(|_| "restore path contains NUL".to_string())?;
-    let mut buffer = vec![0i8; 1024];
-    let code = unsafe {
-        daomaivm_vz_restore_validate(
-            path.as_ptr(),
-            cpus,
-            (memory_mb as u64).saturating_mul(1024 * 1024),
-            buffer.as_mut_ptr(),
-            buffer.len(),
-        )
-    };
-    if code == 0 {
-        return Ok(());
-    }
-    let message = unsafe { CStr::from_ptr(buffer.as_ptr()) }
-        .to_string_lossy()
-        .into_owned();
-    Err(format!("native restore validation failed ({code}): {message}"))
-}
-
 #[cfg(not(target_os = "macos"))]
 fn native_probe() -> Result<(), String> {
     Err("native macOS helper is only available on macOS".to_string())
@@ -344,12 +314,11 @@ fn main() {
                         let memory = args.iter().position(|value| value == "--memory-mb")
                             .and_then(|index| args.get(index + 1))
                             .and_then(|value| value.parse::<u32>().ok()).unwrap_or(0);
-                        let handle = native_restore_start(restore_path, data_path, cpus, memory)?;
+                        let _handle = native_restore_start(restore_path, data_path, cpus, memory)?;
                         println!("ok: macOS restore VM started");
                         // The launcher owns this child process. Keeping the
                         // process alive keeps the framework VM retained; the
                         // typed process stop path terminates/reaps it.
-                        std::mem::forget(handle);
                         loop { std::thread::park(); }
                     }
                     #[cfg(not(target_os = "macos"))]

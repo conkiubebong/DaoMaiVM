@@ -26,7 +26,7 @@ foreach ($marker in @(
 )) {
     if ($objcText -notlike "*$marker*") { throw "missing native restore marker: $marker" }
 }
-foreach ($marker in @('daomaivm_vz_restore_validate', 'native_restore_validate', 'native_restore_start', 'native_handle')) {
+foreach ($marker in @('native_restore_start', 'native_handle')) {
     if ($mainText -notlike "*$marker*") { throw "missing Rust bridge marker: $marker" }
 }
 if ($cargoText -notlike '*cc = "1.2"*') { throw 'native helper is missing the Objective-C build dependency' }
