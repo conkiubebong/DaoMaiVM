@@ -6,6 +6,8 @@
 #include <string.h>
 #include <stdlib.h>
 
+#define DAO_NSEC_PER_MIN (60ull * NSEC_PER_SEC)
+
 typedef struct daomaivm_vz_handle {
     VZVirtualMachine *__strong vm;
     dispatch_queue_t queue;
@@ -59,7 +61,7 @@ int daomaivm_vz_restore_validate(const char *restore_path,
         }];
         // Loading a local IPSW is asynchronous. The timeout prevents a malformed
         // image or framework failure from hanging the DaoMaiVM control process.
-        dispatch_time_t deadline = dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_MIN);
+        dispatch_time_t deadline = dispatch_time(DISPATCH_TIME_NOW, 10 * DAO_NSEC_PER_MIN);
         if (dispatch_semaphore_wait(done, deadline) != 0) {
             set_error(error_buffer, error_length, @"timed out loading restore image");
             return 6;
@@ -79,11 +81,11 @@ int daomaivm_vz_restore_validate(const char *restore_path,
         if (cpus < requirements.minimumSupportedCPUCount) cpus = requirements.minimumSupportedCPUCount;
         if (memory < requirements.minimumSupportedMemorySize) memory = requirements.minimumSupportedMemorySize;
 
-        VZVirtualMachineConfiguration *configuration = [VZVirtualMachineConfiguration new];
+        VZVirtualMachineConfiguration *configuration = [[VZVirtualMachineConfiguration alloc] init];
         configuration.CPUCount = cpus;
         configuration.memorySize = memory;
-        configuration.bootLoader = [VZMacOSBootLoader new];
-        VZMacPlatformConfiguration *platform = [VZMacPlatformConfiguration new];
+        configuration.bootLoader = [[VZMacOSBootLoader alloc] init];
+        VZMacPlatformConfiguration *platform = [[VZMacPlatformConfiguration alloc] init];
         platform.hardwareModel = requirements.hardwareModel;
         configuration.platform = platform;
 
@@ -106,7 +108,7 @@ static int load_restore(NSURL *url, VZMacOSRestoreImage *__autoreleasing *result
         error = candidate_error;
         dispatch_semaphore_signal(done);
     }];
-    if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_MIN)) != 0) {
+    if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 10 * DAO_NSEC_PER_MIN)) != 0) {
         if (result_error) *result_error = [NSError errorWithDomain:@"DaoMaiVM" code:100 userInfo:@{NSLocalizedDescriptionKey: @"timed out loading restore image"}];
         return 0;
     }
@@ -202,11 +204,11 @@ int daomaivm_vz_restore_start(const char *restore_path,
             return 27;
         }
         VZVirtioBlockDeviceConfiguration *block = [[VZVirtioBlockDeviceConfiguration alloc] initWithAttachment:attachment];
-        VZVirtualMachineConfiguration *configuration = [VZVirtualMachineConfiguration new];
+        VZVirtualMachineConfiguration *configuration = [[VZVirtualMachineConfiguration alloc] init];
         configuration.CPUCount = cpus;
         configuration.memorySize = memory;
-        configuration.bootLoader = [VZMacOSBootLoader new];
-        VZMacPlatformConfiguration *platform = [VZMacPlatformConfiguration new];
+        configuration.bootLoader = [[VZMacOSBootLoader alloc] init];
+        VZMacPlatformConfiguration *platform = [[VZMacPlatformConfiguration alloc] init];
         platform.hardwareModel = requirements.hardwareModel;
         platform.auxiliaryStorage = auxiliary;
         configuration.platform = platform;
@@ -233,7 +235,7 @@ int daomaivm_vz_restore_start(const char *restore_path,
                     dispatch_semaphore_signal(installed);
                 }];
             });
-            if (dispatch_semaphore_wait(installed, dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_MIN)) != 0 || install_error != nil) {
+            if (dispatch_semaphore_wait(installed, dispatch_time(DISPATCH_TIME_NOW, 60 * DAO_NSEC_PER_MIN)) != 0 || install_error != nil) {
                 copy_error(error_buffer, error_length, install_error, @"macOS installation failed");
                 release_handle(handle);
                 return 30;
@@ -253,7 +255,7 @@ int daomaivm_vz_restore_start(const char *restore_path,
                 dispatch_semaphore_signal(started);
             }];
         });
-        if (dispatch_semaphore_wait(started, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_MIN)) != 0 || start_error != nil) {
+        if (dispatch_semaphore_wait(started, dispatch_time(DISPATCH_TIME_NOW, 10 * DAO_NSEC_PER_MIN)) != 0 || start_error != nil) {
             copy_error(error_buffer, error_length, start_error, @"macOS virtual machine start failed");
             release_handle(handle);
             return 31;
