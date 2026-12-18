@@ -1,5 +1,24 @@
 # Memory and resource audit
 
+## Current release-compiler recheck (2026-12-18)
+
+The installed release compiler was rechecked before this release wave:
+
+```text
+compiler: DaoMai 0.2.29
+memory_audit: single_live=10 churn_live=8000 wide_shape_live=1000 mmio_fixed_live=0
+FAIL compiler/runtime retains churn allocations
+```
+
+This reproduces the historical retained-allocation shape described below. The
+manager registry is empty after every iteration, so the result is not evidence
+of a DaoMaiVM record-list leak. The official `check_mem.ps1` gate could not be
+used as a passing ownership verdict with the available binaries: the bootstrap
+compiler rejects `run --path`, while the 0.2.29 release compiler stops while
+parsing `pipeline_v2.tg:17215` (`malformed numeric literal`) before its M5
+fixtures run. The result is therefore **BLOCKED**, not PASS, until a compatible
+source-built compiler is supplied and the official 27-program gate is rerun.
+
 ## Compiler evidence
 
 The Tigr compiler has an official memory gate at
