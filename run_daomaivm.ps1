@@ -19,7 +19,7 @@ try {
     # branch. Keep the normal PATH resolution reproducible; a caller that
     # intentionally wants a specific compiler can pass -Daomai or set the
     # task-scoped DAOMAIVM_COMPILER environment variable.
-    if ($Daomai -eq "daomai" -and $env:DAOMAIVM_COMPILER -ne "") {
+    if ($Daomai -eq "daomai" -and -not [string]::IsNullOrWhiteSpace($env:DAOMAIVM_COMPILER)) {
         $Daomai = $env:DAOMAIVM_COMPILER
     }
     $work = Join-Path $root "work"
