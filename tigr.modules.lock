@@ -8,20 +8,20 @@ sha256 = "ba99b596d0f510a20055aa3b55de000fec2b561bdaba1734569ee7a8e1356b05"
 [[package]]
 name = "tigr_process"
 version = "v0.4.0"
-url = "https://api.github.com/repos/conkiubebong/tigr_process/releases/assets/883931280"
+url = "https://github.com/conkiubebong/tigr_process/releases/download/v0.4.0/tigr_process-v0.4.0.zip"
 sha256 = "013afa2fc58949af2dc95f10fa22c8a66c1844046a0b51fdfe70b60d83de3ba8"
 
 [[package]]
 name = "tigr_fs"
 version = "v0.2.0"
-url = "https://api.github.com/repos/conkiubebong/tigr_fs/releases/assets/883894356"
+url = "https://github.com/conkiubebong/tigr_fs/releases/download/v0.2.0/tigr_fs-v0.2.0.zip"
 sha256 = "1c293eb2699d73d0d6c02c02e41a05df029a41acaa9d0030bd9546730045aa3e"
 
 
 [[package]]
 name = "tigr_task"
 version = "v0.2.1"
-url = "https://api.github.com/repos/conkiubebong/tigr_task/releases/assets/884867961"
+url = "https://github.com/conkiubebong/tigr_task/releases/download/v0.2.1/tigr_task-v0.2.1.zip"
 sha256 = "713c08d303bca3d297f5bcdd30d40d79b6de6d8d095076fae2299303c23d1a1b"
 
 [[package]]
@@ -135,29 +135,29 @@ sha256 = "547944bde0c8446a95d19ae4e28b290e70ee3d9116cd3aab960f010e8a9f18be"
 [[package]]
 name = "tigr-anything"
 version = "v0.1.4"
-url = "https://api.github.com/repos/conkiubebong/tigr-anything/releases/assets/864094905"
+url = "https://github.com/conkiubebong/tigr-anything/releases/download/v0.1.4/tigr-anything-v0.1.4.zip"
 sha256 = "de8c6a1a3abcd55757cb72a5e5585a0b454a24282df05d39eee1bbc6c2d0abb1"
 
 [[package]]
 name = "tigr_sha256"
 version = "v0.4.0"
-url = "https://api.github.com/repos/conkiubebong/tigr_sha256/releases/assets/883522628"
+url = "https://github.com/conkiubebong/tigr_sha256/releases/download/v0.4.0/tigr_sha256-v0.4.0.zip"
 sha256 = "badc3ce3c5cca156c1174aca9a79eab4e73619fbe1c3331b3acdcbd6976c8a1b"
 
 [[package]]
 name = "tigr_base64"
 version = "v0.2.2"
-url = "https://api.github.com/repos/conkiubebong/tigr_base64/releases/assets/892137215"
+url = "https://github.com/conkiubebong/tigr_base64/releases/download/v0.2.2/tigr_base64-v0.2.2.zip"
 sha256 = "a3215d74865d33e1af24a610fa91f6956044a068fe5441611bed0457b87d1747"
 
 [[package]]
 name = "tigr_json"
 version = "v0.4.3"
-url = "https://api.github.com/repos/conkiubebong/tigr_json/releases/assets/892099583"
+url = "https://github.com/conkiubebong/tigr_json/releases/download/v0.4.3/tigr_json-v0.4.3.zip"
 sha256 = "cfef108566cb93c646c9a66b35aa1e7c37ad87d130064a1b1a1c39764c81c203"
 
 [[package]]
 name = "tigr_android_lpd"
 version = "v0.1.0"
-url = "https://api.github.com/repos/conkiubebong/tigr_android_lpd/releases/assets/898645051"
+url = "https://github.com/conkiubebong/tigr_android_lpd/releases/download/v0.1.0/tigr_android_lpd-v0.1.0.zip"
 sha256 = "85f1a766b0063da6ec6c4c495f3f1577782b50bca4406294db54bc378545f27e"
