@@ -1,0 +1,29 @@
+name: Android sparse native helper
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "native/android-sparse-stream/**"
+      - "tools/build_android_sparse_stream.ps1"
+      - ".github/workflows/android-sparse-helper.yml"
+
+jobs:
+  helper:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+      - name: Install Windows linker
+        run: sudo apt-get update && sudo apt-get install -y mingw-w64
+      - name: Run bounded-memory unit tests
+        working-directory: native/android-sparse-stream
+        run: cargo test --locked
+      - name: Build Windows helper
+        run: cargo build --locked --target x86_64-pc-windows-gnu --release
+      - name: Verify PE artifact
+        run: |
+          file native/android-sparse-stream/target/x86_64-pc-windows-gnu/release/daomaivm-android-sparse-stream.exe
+          test "$(file -b native/android-sparse-stream/target/x86_64-pc-windows-gnu/release/daomaivm-android-sparse-stream.exe | grep -c 'PE32+ executable')" -eq 1

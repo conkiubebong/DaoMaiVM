@@ -92,6 +92,13 @@ to `work/runtime/` (or set `DAOMAIVM_ANDROID_SPARSE_CONVERTER`). If the helper
 is absent, the Manager refuses sparse conversion rather than invoking the
 unbounded-memory compatibility worker.
 
+For a portable Windows bundle, the repository wrapper also builds and copies
+the helper with:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\build_android_sparse_stream.ps1
+```
+
 Build the Android AP firmware worker as well. It extracts only the boot,
 vendor-ramdisk and DTB artifacts needed by a selected `system.img`; the UI
 uses it in the background so large firmware archives do not block rendering:
