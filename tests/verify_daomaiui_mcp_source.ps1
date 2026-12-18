@@ -39,7 +39,7 @@ if (-not (Test-Path -LiteralPath $server -PathType Leaf)) {
     throw "DaoMaiUI debug server source is missing: $server"
 }
 $serverText = Get-Content -LiteralPath $server -Raw
-foreach ($marker in @('POST /action', '/pick?x=', 'dui_debug_pick', '_MAX_ACTIONS = 32', 'def take_action', 'action endpoint requires a token')) {
+foreach ($marker in @('POST /action', '/pick?x=', 'dui_debug_pick', '_MAX_ACTIONS = 32', '_MAX_ACTION_BYTES = 4096', 'def take_action', 'action endpoint requires a token')) {
     if ($serverText.IndexOf($marker, [StringComparison]::Ordinal) -lt 0) {
         throw "DaoMaiUI semantic action queue marker is missing: $marker"
     }
