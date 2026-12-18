@@ -63,6 +63,15 @@ UI timing contract and keeps the production/debug builds compatible. The
 change is isolated to `modules/tigr_daomaiui/daomaiui/platform/win32.tg` and
 is covered by the PE build plus UI/MCP smoke gates.
 
+The Linux portable build applies the tracked
+`tools/apply_linux_tigr_net_compat.ps1` patch after installing `tigr_net
+v0.3.2`. The public module declared `clock_gettime` with an integer pointer,
+while Tigr `v0.2.31`'s Linux runtime owns the same libc symbol with a
+`list[int]` buffer. The patch changes the two monotonic-clock helpers to that
+buffer contract, preventing duplicate-extern rejection while preserving the
+millisecond/microsecond results. Release `v0.1.96` compiled and published the
+Linux ELF after this compatibility gate.
+
 The Android boot-bundle diagnostic is product-owned at
 `control/android_boot_preflight.tg`. It is intentionally a small typed module,
 not a replacement filesystem or image parser: it reports missing kernel,
