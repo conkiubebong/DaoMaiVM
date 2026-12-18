@@ -11,8 +11,10 @@ runs the installer, starts the VM and keeps its handle in the session. The
 protocol refuses to claim a running native VM on non-macOS hosts.
 
 The helper accepts only argv emitted by DaoMaiVM's typed macOS bridge. It never
-executes a shell or arbitrary host command. On macOS, the restore operation now
- calls a small Objective-C bridge to load a local IPSW, select the most featureful
+executes a shell or arbitrary host command. The Virtualization.framework probe
+and restore lifecycle are kept in the same small Objective-C bridge, so the Rust
+helper does not carry a second generated framework-binding dependency. On macOS,
+the restore operation now calls that bridge to load a local IPSW, select the most featureful
  supported Apple Silicon configuration, attach storage, install, start and stop
  it through the native framework.
 
