@@ -166,3 +166,6 @@ The BootControl failure path is classified as `first_stage_only` plus
 `framework=failed`; it never upgrades a QMP/control-only process to a guest
 framework claim. `tests/test_android_readiness.tg` covers stopped/no-evidence,
 first-stage, BootControl failure, ADB framework-ready and generation guards.
+
+The exact ARM64 BootControl port decision and pinned Apache-2.0 upstream
+revisions are recorded in [android-arm64-bootcontrol-port.md](android-arm64-bootcontrol-port.md).
