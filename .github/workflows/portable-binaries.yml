@@ -59,7 +59,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $names = @('tigr_daomaidbt', 'tigr_elf', 'tigr_process', 'tigr_net', 'tigr_json', 'tigr_base64', 'tigr_sha256', 'tigr_fs', 'tigr_win32', 'tigr_task', 'tigr_system', 'tigr_lock', 'tigr_lz4')
+          $names = @('tigr_daomaidbt', 'tigr_elf', 'tigr_process', 'tigr_posix', 'tigr_net', 'tigr_json', 'tigr_base64', 'tigr_sha256', 'tigr_fs', 'tigr_win32', 'tigr_task', 'tigr_system', 'tigr_lock', 'tigr_lz4')
           $lock = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'tigr.modules.lock') -Raw
           foreach ($name in $names) {
             Write-Host "Installing locked Tigr module: $name"
