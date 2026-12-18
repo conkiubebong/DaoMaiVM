@@ -41,6 +41,30 @@ LAN redirection, stop/restart cleanly, and pass the existing memory/process
 leak gates. A Samsung phone `system.img` remains a separate compatibility case;
 the AVD contract cannot be assumed from Treble alone.
 
+### Windows build evidence (2026-12-18)
+
+The previously reported missing-toolchain condition was rechecked against the
+machine's existing portable toolchain under `F:\Android_Build`. With Rust
+1.99.1 and the installed `x86_64-pc-windows-msvc` standard library:
+
+- `simee-emu-vmm` passes `cargo check --target x86_64-pc-windows-msvc`;
+- the complete `simee-emu` launcher also passes the same MSVC-target check;
+- a native Windows GNU build produces and runs `emu.exe`, including `--version`,
+  `--help` and `-list-avds`;
+- the MSVC executable link is not available because this host has no
+  `link.exe` from Visual C++ Build Tools;
+- the built launcher reports that Windows cannot boot a guest in its current
+  capability matrix; its `-accel-check` fails instead of claiming WHPX.
+
+This is useful compile evidence, not Android runtime evidence. The source has a
+WHPX crate and Windows display/control plumbing, but its launcher compile-time
+boot gates still exclude Windows. DaoMaiVM therefore must not select this
+backend for a Windows Android profile yet. The next implementation task is a
+small, separately versioned Windows boot path (or an explicit adapter around a
+backend that already boots there), followed by a real generic-AVD boot and
+ADB/LAN/stop/reap smoke. Until then the existing DaoMaiVM Windows backend and
+its capability resolver remain authoritative.
+
 ## What should be ported first
 
 ### 2026-12-16 source audit
