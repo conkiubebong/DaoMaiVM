@@ -180,3 +180,10 @@ first-stage, BootControl failure, ADB framework-ready and generation guards.
 
 The exact ARM64 BootControl port decision and pinned Apache-2.0 upstream
 revisions are recorded in [android-arm64-bootcontrol-port.md](android-arm64-bootcontrol-port.md).
+
+The supplied SM-G990E boot kernel was also probed with the extracted vendor
+ramdisk and super image. The compatibility board produced no PL011 serial
+output, even when the phone DTB was omitted; the probe records this as
+`no_serial_board_mismatch`. The phone kernel/DTB/UART contract must therefore
+be ported as a matching board backend before this image can be called
+bootable on the generic ARM64 machine.
