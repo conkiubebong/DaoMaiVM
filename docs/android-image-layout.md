@@ -128,3 +128,32 @@ system `virtio-mmio-bus.27`, vendor `.28`, data `.29`, metadata `.30`, with
 first-stage/userspace preparation evidence, not a complete Android framework
 boot or MCP `running` result until the emulator-specific boot-control,
 property-pipe and zygote contracts are supplied.
+
+## Android host-backend inventory (2026-12-18)
+
+The local source audit pinned the Android host-backend fork at
+`work/research/aosp-external-qemu` commit `64c344e`. Its ARM board sources
+provide the `linux,ranchu` device tree identity, battery device and address
+constants for display, pipe, input, audio and sync. The checkout does not
+contain the host pipe implementation or the complete display/plugin payload;
+its build files reference external Android plugin packages that are not part
+of this repository.
+
+This means the current ARM64 generic launch can prove kernel/init/first-stage
+and logical-partition progress, but it cannot make `qemu-props`, SurfaceFlinger
+or the Android framework work merely by changing host argv. The missing pieces
+are coupled guest/host contracts:
+
+1. guest `android.hardware.boot.IBootControl/default`, its init service and
+   VINTF declaration;
+2. a compatible property-pipe transport, guest driver/library and permissions;
+3. the matching graphics HAL stack and host display transport;
+4. a launcher that verifies serial markers, ADB transport and
+   `sys.boot_completed=1` before claiming framework readiness.
+
+The guest BootControl and graphics sources belong to the Android image build,
+not to a storage overlay. DaoMaiVM therefore keeps the external `system.img`
+immutable and exposes the missing capabilities through preflight/readiness
+status. Any future host backend should remain an optional process/package with
+its source and license notices preserved; it must not be copied into the core
+VM manager or presented as a universal Treble runtime.
