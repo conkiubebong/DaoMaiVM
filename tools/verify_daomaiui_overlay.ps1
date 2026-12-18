@@ -13,7 +13,7 @@ $server = Join-Path $ModuleRoot "daomaiui\debug\server.tg"
 $snapshot = Join-Path $ModuleRoot "daomaiui\debug\snapshot.tg"
 foreach ($file in @($server, $snapshot)) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
-        throw "DaoMaiUI overlay file is missing: $file. Install tigr_daomaiui v0.3.20, then apply the DaoMaiVM-owned overlay before building ui-debug."
+        throw "DaoMaiUI overlay file is missing: $file. Install the locked tigr_daomaiui release, then apply the DaoMaiVM-owned overlay before building ui-debug."
     }
 }
 
