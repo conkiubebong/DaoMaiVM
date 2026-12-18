@@ -36,6 +36,7 @@ Remove-Item -LiteralPath $marker,$stdout,$stderr -Force -ErrorAction SilentlyCon
 $oldAvdHome = $env:ANDROID_AVD_HOME
 $env:ANDROID_AVD_HOME = $avdHome
 $process = $null
+$passed = $false
 try {
     $args = @(
         "-avd", $avdName, "-port", $port,
@@ -71,6 +72,7 @@ try {
     "boot_completed=1 abi=$abi release=$release" | Set-Content -LiteralPath $marker -Encoding UTF8
     & daomai run --path . tests\android_generic_boot_integration.tg
     if ($LASTEXITCODE -ne 0) { throw "Tigr Android generic boot assertion failed: $LASTEXITCODE" }
+    $passed = $true
     Write-Output "android_generic_boot_smoke: PASS serial=$serial abi=$abi release=$release"
 }
 finally {
@@ -89,5 +91,9 @@ finally {
     }
     if ($null -eq $oldAvdHome) { Remove-Item Env:ANDROID_AVD_HOME -ErrorAction SilentlyContinue }
     else { $env:ANDROID_AVD_HOME = $oldAvdHome }
-    Remove-Item -LiteralPath $stdout,$stderr -Force -ErrorAction SilentlyContinue
+    if ($passed) {
+        Remove-Item -LiteralPath $stdout,$stderr -Force -ErrorAction SilentlyContinue
+    } else {
+        Write-Output "android_generic_boot_smoke: retained logs stdout=$stdout stderr=$stderr"
+    }
 }
