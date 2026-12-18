@@ -7,7 +7,7 @@ gates.
 | Requirement | Current evidence | State |
 |---|---|---|
 | Manager opens first, VM tabs and right-click actions | `desktop/app_windows.tg`, `desktop/app_linux.tg`, UI source gate, DaoMaiUI MCP smoke and Linux Xvfb UI smoke | PASS on Windows and Linux X11/Xvfb |
-| MCP can read/control UI | DaoMai 0.2.32 `mcp --json`; authenticated `ui_snapshot`, bounded `ui.screenshot`, `ui_events`, `ui_pick`, semantic actions; runtime smoke | PASS on Windows debug build |
+| MCP can read/control UI | DaoMai 0.2.32 `mcp --json`; authenticated `ui_snapshot`, bounded `ui.screenshot`, `ui_events`, `ui_pick`, semantic actions and bounded `ui_input`; runtime smoke opens the VM context menu and activates “Use NAT localhost networking” through secondary-click/click replay | PASS on Windows debug build; host-global input injection is intentionally not exposed |
 | Tests use Tigr/`daomai run` | `run_tests.ps1`, all `tests/test_*.tg` | PASS |
 | Memory/churn regression | Pinned source-built compiler `E:\github\Tigr\work\daomai-source-current.exe`: `single_live=15`, `churn_live=0`, `wide_shape_live=0`, `mmio_fixed_live=5`; official ownership gate `27/27` | PASS for DaoMaiVM scope; installed DaoMai 0.2.29 remains rejected because it reproduces retained churn allocations |
 | ISO/IMG profiles and network/storage actions | full verification: workspace, storage, NAT/LAN/ports, clone/resize; QEMU kernel/initrd boot marker smoke | PASS on Windows/WSL; ISO console-level guest marker remains image/firmware dependent |
