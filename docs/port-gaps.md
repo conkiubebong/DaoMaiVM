@@ -26,11 +26,12 @@ by the smoke test.
 
 ## Skill baseline verification (2026-12-18)
 
-- DaoMaiUI `v0.3.24` is now the verified reproducible metadata baseline. Its independently
+- DaoMaiUI `v0.3.25` is now the verified reproducible metadata baseline. Its independently
   verified release ZIP has SHA-256
-  `547944bde0c8446a95d19ae4e28b290e70ee3d9116cd3aab960f010e8a9f18be`;
-  the embedded archive metadata reports `latest=v0.3.24` and includes the
-  verified v0.3.23 entry.
+  `ce91c23bda7a34a51f932c69b0bfb7cea72cb33091d767627023a5ca39198615`;
+  it contains the published Cocoa window adapter and native macOS shim. The
+  separately audited v0.3.22 ZIP remains hash-valid but has stale embedded
+  update metadata, as recorded in the dependency audit.
 - DaoMai `0.2.32` reports `{"mcp":true,"transport":"stdio","feature":"mcp",
   "implies":["ui-debug"],"ui_inspector":true,"server":"daomaiui.debug.mcp"}`.
 - `tests/run_daomaiui_mcp_smoke.ps1` passes with the released compiler and
