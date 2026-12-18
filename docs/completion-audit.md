@@ -9,9 +9,9 @@ gates.
 | Manager opens first, VM tabs and right-click actions | `desktop/app_windows.tg`, `desktop/app_linux.tg`, UI source gate, DaoMaiUI MCP smoke and Linux Xvfb UI smoke | PASS on Windows and Linux X11/Xvfb |
 | MCP can read/control UI | DaoMai 0.2.32 `mcp --json`; authenticated `ui_snapshot`, bounded `ui.screenshot`, `ui_events`, `ui_pick`, semantic actions; runtime smoke | PASS on Windows debug build |
 | Tests use Tigr/`daomai run` | `run_tests.ps1`, all `tests/test_*.tg` | PASS |
-| Memory/churn regression | `run_memory_audit.ps1` with DaoMai 0.2.32: `single_live=5`, `churn_live=0`, `wide_shape_live=0`, `mmio_fixed_live=0`; compiler `check_mem.ps1`: 54/54 | PASS |
+| Memory/churn regression | Pinned compiler `E:\github\Tigr\out\daomai-updated.exe`: `single_live=12`, `churn_live=0`, `wide_shape_live=0`, `mmio_fixed_live=5`; compiler ownership gate is a separate host/compiler check | PASS for DaoMaiVM scope; no material churn multiplier |
 | ISO/IMG profiles and network/storage actions | full verification: workspace, storage, NAT/LAN/ports, clone/resize; QEMU kernel/initrd boot marker smoke | PASS on Windows/WSL; ISO console-level guest marker remains image/firmware dependent |
-| Android `system.img` import | real Samsung image classification plus AP/boot extraction smoke; live ADB worker; architecture-aware generic AVD lifecycle smoke; shared vendor and metadata partition fields; ARM64 userspace probe | PASS import and live ADB on the connected device; x86_64 AVD boots through MCP (`sys.boot_completed=1`, Android 15), persistent data is default and clean wipe is explicit; `vendor.img` and optional `metadata.img` beside a generic system image are persisted separately; ARM64 API 34 reaches Android userspace under software emulation but the exact `virtio_mmio` fstab bus/order contract is not yet wired, so complete ARM boot remains open |
+| Android `system.img` import | Real Samsung image classification plus AP/boot extraction smoke; live ADB worker; architecture-aware generic AVD lifecycle smoke; shared vendor/data/metadata fields; ARM64 `virtio-mmio` bus/order and `androidboot.boot_devices` launch contract; manual ARM64 first-stage/framework serial probe | PASS import and first-stage Android userspace preparation; x86_64 AVD boots through MCP (`sys.boot_completed=1`, Android 15), persistent data is default and clean wipe is explicit; `vendor.img`, data and optional `metadata.img` remain separate; ARM64 reaches logical partitions, APEX and `zygote-start`, but the supplied image reboots because `update_verifier` cannot obtain `android.hardware.boot.IBootControl/default`, so full `sys.boot_completed=1` remains BLOCKED by the image/backend HAL contract |
 | macOS 27 IPSW import | Apple Silicon restore image is stored externally and `.ipsw` profile detection/guard is tested | PASS import/guard; boot still requires the native Apple Silicon guest backend |
 | Windows accelerated lifecycle | WHPX/native process/control smoke | PASS on this host |
 | Cloud Hypervisor specialized backend | Source-built Linux binary plus version/API/kernel probe | PASS source/API; live start requires KVM |
@@ -47,8 +47,10 @@ Latest host probe on the current Windows/WSL machine:
 ```text
 linux_kvm_probe: SKIP /dev/kvm unavailable
 macos_helper_check: PASS (locked Rust parser/probe build)
-compiler_memory_gate: PASS (54/54, DaoMai 0.2.32)
-memory_audit: PASS (single_live=5, churn_live=0, wide_shape_live=0, mmio_fixed_live=0)
+memory_audit: PASS (pinned compiler; single_live=12, churn_live=0, wide_shape_live=0, mmio_fixed_live=5)
+test_suite: PASS (53/53 Tigr tests)
+ui_profiles_smoke: PASS (production_without_inspector, debug_with_inspector)
+daomaiui_mcp_smoke: PASS (health, snapshot, screenshot, tools/list, pick, actions, events)
 ```
 
 Latest live Android MCP probe:
@@ -58,3 +60,12 @@ android_avd_mcp_integration: booted_and_reaped
 android_avd_mcp_smoke: PASS
 android_mcp_cleanup: PASS (no emulator remained on port 5560)
 ```
+
+The ARM64 serial probe also records the exact remaining runtime gap in
+`work/arm64-original-crypto-file-serial.log`: first-stage mounts and
+`zygote-start` are reached, then `update_verifier` reports that
+`android.hardware.boot.IBootControl/default` is unavailable and the guest
+reboots. This is not a SHA-256, GPT/liblp, virtio-mmio ordering, or data-image
+format failure; the next Android wave must provide a compatible boot-control
+HAL/backend path or an explicitly supported debug-image policy before claiming
+full framework boot.
