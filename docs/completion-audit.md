@@ -18,7 +18,7 @@ gates.
 | Fast launch preflight | `run_daomaivm.ps1 -Doctor` checks compiler, manifest, overlay and paths | PASS |
 | Linux lifecycle | WSL process/QMP/MCP smoke and Linux Xvfb Manager lifecycle actions | PASS software path and desktop shell; KVM host-gated |
 | macOS target | ARM64/x64 companion builds, signed helper CI, native restore/start/stop bridge, Cocoa DaoMaiUI adapter source and `desktop/app_macos.tg` Manager shell | Source/contract PASS; actual SDK build, IPSW install/boot and native window remain Apple-host gated |
-| Compiler closure ownership | Source-built compiler official ownership fixtures pass 27/27; DaoMaiVM suite passes 61/61 with no new churn leak | PASS for current scope; future upstream callback extensions remain separate |
+| Compiler closure ownership | Source-built compiler official ownership fixtures pass 27/27; DaoMaiVM suite passes 63/63 with no new churn leak | PASS for current scope; future upstream callback extensions remain separate |
 
 ## Canonical commands
 
@@ -48,7 +48,7 @@ Latest host probe on the current Windows/WSL machine:
 linux_kvm_probe: SKIP /dev/kvm unavailable
 macos_helper_check: PASS (locked Rust parser/probe build)
 memory_audit: PASS (pinned compiler; single_live=15, churn_live=0, wide_shape_live=0, mmio_fixed_live=5)
-test_suite: PASS (61/61 Tigr tests)
+test_suite: PASS (63/63 Tigr tests)
 ui_profiles_smoke: PASS (production_without_inspector, debug_with_inspector)
 daomaiui_mcp_smoke: PASS (health, snapshot, screenshot, tools/list, pick, actions, events)
 ```
