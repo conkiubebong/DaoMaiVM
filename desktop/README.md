@@ -75,7 +75,9 @@ layout without opening the UI. The launcher resolves `daomai` from `PATH` by
 default and never guesses a compiler from a sibling worktree; use `-Daomai`
 or `DAOMAIVM_COMPILER` when a pinned compiler is required.
 
-Build the Android sparse conversion worker beside it:
+The old Tigr sparse worker is compatibility-only and refuses source files over
+128 MiB; it cannot be used for multi-gigabyte images. Build it only for the
+small compatibility smoke:
 
 ```powershell
 daomai build desktop/android_sparse_worker_windows.tg --path . --target=windows --release -o work/daomaivm-android-sparse-worker.exe

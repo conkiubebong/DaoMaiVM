@@ -2,12 +2,19 @@
 
 import sys
 from control.android_sparse_windows import convert_android_sparse_image
+from tigrfs_windows import file_size
+
+
+# Compatibility-only path. Large images must use the fixed-buffer native helper.
+COMPAT_MAX_SOURCE_BYTES: int = 134217728
 
 
 if len(sys.argv) != 3:
     print("usage: android_sparse_worker <source> <target>")
     sys.exit(2)
 try:
+    if file_size(sys.argv[1]) > COMPAT_MAX_SOURCE_BYTES:
+        raise ValueError("compatibility sparse worker refuses sources over 128 MiB; use the native Android helper")
     convert_android_sparse_image(sys.argv[1], sys.argv[2])
     print("android sparse conversion complete")
     sys.exit(0)

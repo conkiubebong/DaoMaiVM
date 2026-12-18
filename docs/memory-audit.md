@@ -140,6 +140,9 @@ conversion completed with a roughly 2.9 MiB RSS and a fixed 1 MiB I/O buffer;
 the helper has a 16 GiB logical-output limit and deletes incomplete targets.
 Until its Windows binary is packaged by the native distribution gate, the UI
 must not route arbitrary multi-gigabyte sparse images through the Tigr worker.
+The compatibility worker now also refuses source files over 128 MiB at its
+entrypoint, so manual invocation cannot silently reintroduce the high-retention
+path for a large image.
 
 The VM layer now:
 
