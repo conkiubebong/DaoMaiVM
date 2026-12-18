@@ -79,6 +79,12 @@ jobs:
             New-Item -ItemType Directory -Force -Path $moduleRoot | Out-Null
             Expand-Archive -LiteralPath $zip -DestinationPath $moduleRoot -Force
           }
+      - name: Apply Linux Tigr module compatibility
+        if: runner.os == 'Linux'
+        shell: pwsh
+        run: |
+          & (Join-Path $env:GITHUB_WORKSPACE 'tools/apply_linux_tigr_net_compat.ps1')
+          if (-not $?) { throw 'Linux Tigr module compatibility patch failed' }
       - name: Install DaoMaiUI release module
         shell: pwsh
         run: |
@@ -113,7 +119,7 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           mkdir -p dist
-          "$DAOMAI" build --manifest-path tigr.toml --path linux --path . --release --target linux-x64 -o dist/daomaivm-linux-x64
+          "$DAOMAI" build --manifest-path tigr.toml --path linux --path . --path compiler-bin/home --release --target linux-x64 -o dist/daomaivm-linux-x64
           file dist/daomaivm-linux-x64 | grep -q 'ELF 64-bit'
           chmod +x dist/daomaivm-linux-x64
           zip -j "dist/DaoMaiVM-${TAG}-linux-x64.zip" dist/daomaivm-linux-x64
